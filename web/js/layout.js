@@ -27,7 +27,7 @@ function strip(defs, x0, z0, width, depth) {
 const overlap = (a0, a1, b0, b1) => [Math.max(a0, b0), Math.min(a1, b1)];
 
 /** Add a door on the wall two rooms share. Returns false when they don't share enough wall. */
-function connect(a, b, width = 0.9) {
+function connect(a, b, width = 0.9, place = "middle") {
   const eps = 0.01;
   const pairs = [
     ["back", "front", Math.abs(a.z - (b.z + b.d)) < eps, "x"],
@@ -41,7 +41,7 @@ function connect(a, b, width = 0.9) {
     const len = hi - lo;
     if (len < 0.85) continue;
     const size = Math.min(width, len - 0.15);
-    const at = (lo + hi) / 2;
+    const at = place === "front" ? hi - size / 2 - 0.08 : (lo + hi) / 2;
     a.doors.push({ side: sideA, at, width: size, to: b.id });
     b.doors.push({ side: sideB, at, width: size, to: a.id, noLeaf: true });
     return true;
@@ -91,7 +91,8 @@ export function generateLayout({ area, layout, sauna, balcony }) {
   // Service strip: sauna → bathroom → hall ← kitchen
   if (hasSauna) connect(byId.sauna, byId.bathroom, 0.7);
   connect(byId.bathroom, byId.hall, 0.8);
-  connect(byId.kitchen, byId.hall, 1.5);
+  // Toward the window end, clear of the kitchen cabinets on the back wall.
+  connect(byId.kitchen, byId.hall, 1.25, "front");
   byId.hall.doors.push({ side: "back", at: byId.hall.x + byId.hall.w / 2, width: 1.0, to: "entry" });
 
   // Facade rooms open into the hall, else into a room that already has a way out, else the kitchen.

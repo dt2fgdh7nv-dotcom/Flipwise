@@ -16,17 +16,26 @@ renovation cost and value, a money model, a client report and an AI assistant. A
 | Prices | The unit price list; type your own quotes over the estimates |
 | Ask AI | Chat that can change the model, renovation advice, room photo check, web price search |
 
-## How it runs
+## Three ways to open it
 
-Plain HTML, CSS and ES modules in `web/`; there is no build step. It is published as a claude.ai artifact, where the
-AI assistant and PDF download work (the AI runs on the viewer's Claude account, so no API key is needed).
-Elsewhere those two are hidden or say they are unavailable.
+| Way | What you get |
+|---|---|
+| The claude.ai link | Everything, including the AI assistant (it runs on the viewer's Claude account, so no API key) |
+| **Install as app** (button in the top bar, shown in the Claude desktop app) | The same page in its own window |
+| `dist/FlipWise.html` | One file that opens by double-click and works offline. No AI; everything else works |
+
+Changes are saved separately in each of these; they do not sync.
+
+## Development
+
+Plain HTML, CSS and ES modules in `web/`. The web version needs no build step.
 
 ```bash
 npm install
-npm test          # engine and floor-plan tests
-npm run test:ui   # drives the whole app in Chromium, with a stand-in for Claude
-npm run serve     # http://localhost:4173 (needs internet for three.js and preact from the CDN)
+npm test             # engine and floor-plan tests
+npm run build:html   # makes dist/FlipWise.html
+npm run test:ui      # builds, then drives the whole app in Chromium with a stand-in for Claude
+npm run serve        # http://localhost:4173 (needs internet for three.js and preact from the CDN)
 ```
 
 ## Code
@@ -36,7 +45,11 @@ web/js/engine.js    costs, value added, Finnish deal maths, risk flags (pure)
 web/js/layout.js    floor plan from size and layout such as "3h+k+s" (pure)
 web/js/catalog.js   unit prices
 web/js/data.js      demo projects
-web/js/scene.js     3D model
+web/js/scene.js     3D walls, doors, camera and light
+web/js/furniture.js fixtures and furniture per room
+web/js/shapes.js    materials and geometry
+web/js/textures.js  wood, tile, fabric and other surfaces, drawn in code
+scripts/build-html.mjs  packs everything into one HTML file
 web/js/ai.js        what the assistant is told and may change
 web/js/views/       screens
 ```

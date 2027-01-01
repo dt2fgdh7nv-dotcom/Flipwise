@@ -247,6 +247,24 @@ await check("dark theme renders", async () => {
   await dark.page.screenshot({ path: `${OUT}14-dark.png` });
 });
 
+// The single file must work by double-click, with no internet at all.
+const offline = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+await offline.route(/^https?:\/\//, (route) => route.abort());
+const filePage = await offline.newPage();
+const fileErrors = [];
+filePage.on("pageerror", (e) => fileErrors.push(e.message));
+await check("single HTML file works offline: 3D, money and PDF download", async () => {
+  await filePage.goto(new URL("../dist/FlipWise.html", import.meta.url).href);
+  await filePage.waitForSelector(".room-label", { timeout: 30000 });
+  await filePage.waitForTimeout(900);
+  await filePage.screenshot({ path: `${OUT}15-file.png` });
+  await filePage.getByRole("link", { name: "Client report" }).click();
+  await filePage.waitForSelector(".pictures img");
+  const [download] = await Promise.all([filePage.waitForEvent("download"), filePage.getByRole("button", { name: "Download PDF" }).click()]);
+  assert.equal((await readFile(await download.path())).subarray(0, 4).toString(), "%PDF");
+  assert.deepEqual(fileErrors, []);
+});
+
 console.log(results.join("\n"));
 await browser.close();
 server.close();

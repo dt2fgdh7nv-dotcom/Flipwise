@@ -8,9 +8,37 @@ import { PortfolioView } from "./views/portfolio.js";
 import { ReportView } from "./views/report.js";
 import { PricesView } from "./views/prices.js";
 import { Assistant } from "./views/assistant.js";
+import { capability } from "./claude.js";
 
 const ROUTES = { studio: ["3D studio", StudioView], money: ["Money", MoneyView], report: ["Client report", ReportView], portfolio: ["Portfolio", PortfolioView], prices: ["Prices", PricesView] };
 const routeFromHash = () => (ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : "studio");
+
+function appIcon() {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#0f5c55";
+  g.beginPath();
+  g.roundRect(8, 8, 240, 240, 56);
+  g.fill();
+  g.strokeStyle = "#fff";
+  g.lineWidth = 16;
+  g.lineJoin = "round";
+  g.stroke(new Path2D("M64 184V100L128 52l64 48v84h-42v-44h-44v44z"));
+  return canvas.toDataURL("image/png");
+}
+
+/** In the Claude desktop app this page can be installed as an app with its own window. */
+function useInstall() {
+  const [install, setInstall] = useState(null);
+  useEffect(() => {
+    capability("desktop").then(async (desktop) => {
+      desktop?.app?.dock?.setIcon(appIcon()).catch(() => {});
+      if ((await desktop?.install?.state().catch(() => null)) === "available") setInstall(() => desktop.install);
+    });
+  }, []);
+  if (!install) return null;
+  return () => install.request().then((result) => result === "installed" && setInstall(null), console.warn);
+}
 
 function App() {
   const s = useStore();
@@ -23,6 +51,7 @@ function App() {
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
+  const install = useInstall();
   const View = ROUTES[route][1];
   const project = currentProject();
 
@@ -39,6 +68,7 @@ function App() {
         <select id="project-select" value=${project.id} onChange=${(e) => setState({ currentId: e.target.value, room: null, view: "dollhouse" })}>
           ${s.projects.map((p) => html`<option value=${p.id}>${p.name}</option>`)}
         </select>
+        ${install ? html`<button type="button" onClick=${install}>Install as app</button>` : null}
         <button type="button" class="primary" aria-expanded=${s.assistant} onClick=${() => setState({ assistant: !getState().assistant })}>Ask AI</button>
       </div>
     </header>
