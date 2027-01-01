@@ -1,23 +1,11 @@
 // Formatting and small shared components.
-import { html, useEffect, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
-import { assetsReady, loadAssets } from "./assets.js";
-import { afterPlan } from "./layout.js";
+import { html, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
+import { afterPlan, rootOf } from "./layout.js";
 export { html };
 
 const money = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 export const eur = (n) => money.format(Math.round(n) || 0);
 export const signed = (n) => (n > 0 ? "+" : "") + eur(n);
-/** True once the photographed materials and furniture are in; redraws the view that uses it. */
-export function useDetail() {
-  const [detail, setDetail] = useState(assetsReady());
-  useEffect(() => {
-    let here = true;
-    loadAssets().then((ok) => here && setDetail(ok || null));
-    return () => { here = false; };
-  }, []);
-  return detail;
-}
-
 export const pct = (f, digits = 1) => `${(f * 100).toFixed(digits)} %`;
 export const num = (n) => new Intl.NumberFormat("en-IE", { maximumFractionDigits: 1 }).format(n);
 export const day = (d) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d));
@@ -71,9 +59,9 @@ export function Slider({ id, label, value, min, max, step, onChange, format }) {
 /** Top-down plan drawing used as a thumbnail. */
 export function MiniPlan({ project }) {
   const plan = afterPlan(project);
-  const depth = Math.max(...plan.rooms.map((r) => r.z + r.d));
+  const depth = Math.max(...plan.cells.map((r) => r.z + r.d));
   return html`
     <svg class="mini-plan" viewBox=${`-0.2 -0.2 ${plan.width + 0.4} ${depth + 0.4}`} role="img" aria-label=${`Floor plan of ${project.name}`}>
-      ${plan.rooms.map((r) => html`<rect x=${r.x} y=${r.z} width=${r.w} height=${r.d} class=${`mini-${r.type} ${Object.keys(project.scope[r.id] || {}).length ? "renovated" : ""}`} />`)}
+      ${plan.cells.map((r) => html`<rect x=${r.x} y=${r.z} width=${r.w} height=${r.d} class=${`mini-${r.type} ${Object.keys(project.scope[rootOf(r)] || {}).length ? "renovated" : ""}`} />`)}
     </svg>`;
 }

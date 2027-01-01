@@ -2,6 +2,8 @@
 // An item is {id, type, x, z, r, w, d}: centre measured from the room's corner, r in degrees, w×d before turning.
 // At r=0 the item's back is toward the back wall and it faces the windows.
 
+import { areaOf, cellsOf } from "./layout.js";
+
 export const T = 0.06; // wall thickness per room side
 
 const F = (name, w, d, extra = {}) => ({ name, w, d, ...extra });
@@ -27,6 +29,10 @@ export const FURNITURE = {
   toilet: F("WC", 0.42, 0.7, { plumbed: true }),
   basin: F("Basin and mirror", 0.66, 0.48, { plumbed: true }),
   shower: F("Shower or bath", 0.88, 0.88, { plumbed: true }),
+  handBasin: F("Small hand basin and mirror", 0.44, 0.28, { plumbed: true }),
+  utilityRun: F("Utility cabinets and sink", 1.5, 0.6, { plumbed: true }),
+  clothesRail: F("Wardrobe rails and shelves", 1.5, 0.5),
+  shelving: F("Storage shelves", 1, 0.4),
   washer: F("Laundry machines", 0.62, 0.6, { plumbed: true }),
   saunaBenches: F("Sauna benches", 1.5, 1.02),
   heater: F("Sauna stove", 0.48, 0.44),
@@ -38,7 +44,13 @@ export const ADDABLE = {
   bedroom: ["bedDouble", "bedSingle", "nightstand", "wardrobe", "dresser", "desk", "bookshelf", "armchair", "floorLamp", "plant", "rug"],
   kitchen: ["diningSmall", "dining", "plant", "bookshelf"],
   hall: ["hallBench", "wardrobe", "dresser", "plant", "rug"],
+  dining: ["dining", "diningSmall", "dresser", "bookshelf", "plant", "rug", "floorLamp"],
+  study: ["desk", "bookshelf", "armchair", "sofa", "bedSingle", "dresser", "floorLamp", "plant", "rug"],
   bathroom: ["washer", "dresser", "plant"],
+  wc: ["handBasin", "plant"],
+  utility: ["washer", "utilityRun", "shelving", "clothesRail"],
+  closet: ["clothesRail", "shelving", "dresser"],
+  storage: ["shelving", "clothesRail", "washer", "dresser"],
   sauna: [],
   balcony: ["patio", "plant", "armchair"],
 };
@@ -58,11 +70,19 @@ export function footprint(item) {
 
 const hits = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.015 && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 0.015;
 
-/** Keep an item inside the room's walls. */
+/** Keep an item inside the room's walls. In an L-shaped room it goes to the nearest part it fits in. */
 export function keepInside(room, item) {
   const f = footprint(item);
   const clamp = (v, half, size) => (2 * half > size - 2 * T ? size / 2 : Math.max(T + half, Math.min(size - T - half, v)));
-  return { ...item, x: clamp(item.x, f.w / 2, room.w), z: clamp(item.z, f.d / 2, room.d) };
+  let best = null;
+  for (const cell of cellsOf(room)) {
+    const dx = cell.x - room.x, dz = cell.z - room.z;
+    const x = dx + clamp(item.x - dx, f.w / 2, cell.w), z = dz + clamp(item.z - dz, f.d / 2, cell.d);
+    const fits = f.w <= cell.w - 2 * T + 0.01 && f.d <= cell.d - 2 * T + 0.01;
+    const far = Math.hypot(x - item.x, z - item.z) + (fits || cell === room ? 0 : 100);
+    if (!best || far < best.far) best = { far, x, z };
+  }
+  return { ...item, x: best.x, z: best.z };
 }
 
 /** Longest stretch of a wall without a door, measured from the room's corner. */
@@ -90,9 +110,12 @@ const ahead = (item, distance) => {
   return { x: item.x + Math.sin(a) * distance, z: item.z + Math.cos(a) * distance, r: item.r };
 };
 
+// Doors of very small rooms open outwards, so things may stand closer to them.
+const TIGHT = new Set(["wc", "closet", "storage"]);
+
 function planner(room) {
   const taken = room.doors.map((door) => {
-    const half = door.width / 2 - 0.04, deep = door.open ? 0.3 : 0.55;
+    const half = door.width / 2 - 0.04, deep = door.joint ? 0 : door.open ? 0.3 : TIGHT.has(room.type) ? 0.14 : 0.55;
     const at = door.at - (alongX(door.side) ? room.x : room.z);
     if (door.side === "back") return { x0: at - half, x1: at + half, z0: 0, z1: deep };
     if (door.side === "front") return { x0: at - half, x1: at + half, z0: room.d - deep, z1: room.d };
@@ -200,6 +223,10 @@ function bathroom(room, plan) {
   shower: for (const size of [0.88, 0.78, 0.7])
     for (const [x, z, r] of [[T + size / 2, room.d - T - size / 2, 90], [room.w - T - size / 2, room.d - T - size / 2, 270], [room.w - T - size / 2, T + size / 2, 270], [T + size / 2, T + size / 2, 90]])
       if (plan.put("shower", { x, z, r }, { w: size, d: size })) break shower;
+  if (room.laundry) putWasher(room, put);
+}
+
+function putWasher(room, put) {
   put("washer", ["front", "right", "left", "back"].flatMap((side) => {
     const s = freeSpan(room, side);
     return [[side, s.to - 0.36], [side, s.from + 0.36], [side, s.mid]];
@@ -228,7 +255,62 @@ function balcony(room, plan) {
   plan.put("plant", { x: 0.34, z: room.d - 0.4, r: 0 });
 }
 
-const ROOMS = { living, bedroom, kitchen, bathroom, sauna, hall, balcony };
+function wc(room, plan) {
+  const walls = rankWalls(room, 0.4);
+  const put = (type, options) => options.some(([side, along]) => plan.put(type, against(room, side, along, FURNITURE[type].d)));
+  // The seat faces along the room, and the basin stands between it and the door.
+  const ends = [...walls].sort((a, b) => a.len - b.len);
+  put("toilet", [...ends, ...walls].flatMap((w) => [[w.side, w.mid], [w.side, w.from + 0.34], [w.side, w.to - 0.34]]));
+  const steps = [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6];
+  // A very small WC gets a very small basin.
+  for (const w of [0.44, 0.34]) if (walls.some((wall) => steps.some((s) => Math.abs(s) < wall.len / 2 - 0.15 && plan.put("handBasin", against(room, wall.side, wall.mid + s, FURNITURE.handBasin.d), { w })))) break;
+}
+
+function utility(room, plan) {
+  const walls = rankWalls(room, 0.6);
+  const put = (type, options) => options.some(([side, along]) => plan.put(type, against(room, side, along, FURNITURE[type].d)));
+  const washer = (w) => put("washer", [[w.side, w.to - 0.38], [w.side, w.from + 0.38]]);
+  // The longest run of cabinets that fits, leaving room for the washing machine beside it.
+  cabinets: for (const w of [2.4, 2.1, 1.8, 1.5, 1.2, 1, 0.8])
+    for (const wall of walls) {
+      if (w > wall.len - 2 * T - (room.laundry && w > 1 ? 0.66 : 0)) continue;
+      for (const along of [wall.from + T + w / 2, wall.to - T - w / 2, wall.mid]) if (plan.put("utilityRun", against(room, wall.side, along, 0.6), { w })) break cabinets;
+    }
+  if (room.laundry) walls.some(washer);
+}
+
+function closet(room, plan) {
+  const walls = rankWalls(room, 0.5), deep = Math.min(0.5, (Math.min(room.w, room.d) - 2 * T) * 0.55);
+  let placed = 0;
+  for (const wall of walls) {
+    const w = Math.min(2.6, wall.len - 0.14);
+    if (w >= 0.6 && placed < 2 && plan.put("clothesRail", against(room, wall.side, wall.mid, deep), { w, d: deep })) placed++;
+  }
+}
+
+function storage(room, plan) {
+  let placed = 0;
+  for (const wall of rankWalls(room, 0.5)) {
+    const w = Math.min(2, wall.len - 0.14);
+    if (w >= 0.5 && placed < 2 && plan.put("shelving", against(room, wall.side, wall.mid, 0.4), { w })) placed++;
+  }
+}
+
+function dining(room, plan) {
+  const middle = { x: room.w / 2, z: room.d / 2, r: 0 };
+  if (!(Math.min(room.w, room.d) >= 2.2 && plan.put("dining", middle))) for (const r of [0, 90]) if (plan.put("diningSmall", { ...middle, r })) break;
+  for (const wall of rankWalls(room, 1)) if (plan.put("dresser", against(room, wall.side, wall.mid, 0.46))) break;
+  for (const [x, z] of [[0.36, room.d - 0.36], [room.w - 0.36, room.d - 0.36]]) if (plan.put("plant", { x, z, r: 0 })) break;
+}
+
+function study(room, plan) {
+  desk: for (const wall of rankWalls(room, -0.3)) for (const along of [wall.mid, wall.from + 0.68, wall.to - 0.68]) if (plan.put("desk", against(room, wall.side, along, 1.1))) break desk;
+  shelf: for (const wall of rankWalls(room, 1)) for (const along of [wall.from + 0.52, wall.to - 0.52]) if (plan.put("bookshelf", against(room, wall.side, along, 0.34))) break shelf;
+  if (areaOf(room) >= 6) for (const [x, z, r] of [[room.w - 0.6, room.d - 0.6, 225], [0.6, room.d - 0.6, 135], [room.w - 0.6, 0.6, 315], [0.6, 0.6, 45]]) if (plan.put("armchair", { x, z, r })) break;
+  for (const [x, z] of [[0.34, room.d - 0.34], [room.w - 0.34, room.d - 0.34]]) if (plan.put("plant", { x, z, r: 0 })) break;
+}
+
+const ROOMS = { wc, utility, closet, storage, dining, study, living, bedroom, kitchen, bathroom, sauna, hall, balcony };
 
 export function arrange(room) {
   const plan = planner(room);

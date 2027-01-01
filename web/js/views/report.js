@@ -1,22 +1,24 @@
 // A clean client view of one project, with before/after pictures and a PDF download.
-import { useEffect, useMemo, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
+import { useEffect, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
 import { CERTS } from "../catalog.js";
 import { RATES } from "../engine.js";
 import { buildReport } from "../pdf.js";
-import { snapshots } from "../scene.js";
+import { load3D } from "../load3d.js";
 import { priceNote } from "../live.js";
 import { capability } from "../claude.js";
 import { model, useStore, currentProject } from "../store.js";
-import { html, eur, pct, num, day, useDetail, Stat, Source, Disclaimer } from "../ui.js";
+import { html, eur, pct, num, day, Stat, Source, Disclaimer } from "../ui.js";
 
 export function ReportView() {
   const s = useStore();
   const project = currentProject();
   const { plan, today, a } = model(project);
-  const detail = useDetail();
-  const pictures = useMemo(() => {
-    try { return snapshots(plan, project, today); } catch (e) { console.error(e); return null; }
-  }, [project, detail]);
+  const [pictures, setPictures] = useState(undefined); // undefined while they are being made, null when 3D doesn't work
+  useEffect(() => {
+    let here = true;
+    load3D().then(({ studio }) => studio().pictures(plan, project, today)).catch((error) => (console.warn(error), null)).then((made) => here && setPictures(made));
+    return () => { here = false; };
+  }, [project]);
   const [downloads, setDownloads] = useState(undefined);
   const [status, setStatus] = useState("");
   useEffect(() => { capability("downloads").then(setDownloads); }, []);
@@ -40,7 +42,7 @@ export function ReportView() {
           <h1>${project.name}</h1>
           <p class="muted">${[project.street, project.postal, project.city].filter(Boolean).join(", ")} · ${num(project.area)} m² · ${project.layout} · built ${project.buildYear} · ${day(new Date())}</p>
         </div>
-        ${downloads ? html`<button type="button" class="primary" onClick=${download}>Download PDF</button>` : null}
+        ${downloads ? html`<button type="button" class="primary" disabled=${pictures === undefined} onClick=${download}>Download PDF</button>` : null}
       </header>
       ${status ? html`<p class="notice" role="status">${status}</p>` : null}
       ${downloads === null ? html`<p class="notice">PDF download works when this page is opened on claude.ai by someone signed in.</p>` : null}
@@ -48,7 +50,7 @@ export function ReportView() {
         <div class="pictures">
           <figure><img src=${pictures.before} alt="3D model of the home today" /><figcaption>Today</figcaption></figure>
           <figure><img src=${pictures.after} alt="3D model of the home after renovation" /><figcaption>After renovation</figcaption></figure>
-        </div>` : null}
+        </div>` : pictures === undefined ? html`<div class="pictures waiting" role="status"><div>Drawing today…</div><div>Drawing after renovation…</div></div>` : null}
       <div class="kpis wide">
         <${Stat} label="Total investment" value=${eur(a.expected.totalCost)} sub="all costs" />
         <${Stat} label="Expected sale price" value=${eur(a.val.sale)} />

@@ -1,7 +1,7 @@
 // FlipWise engine: pure functions, euros. One model drives cost, value, profit and risk.
 import { ITEMS, PRICE_SOURCE } from "./catalog.js";
-import { roomMetrics, layoutDiff, WALL_H } from "./layout.js";
-import { APPLIANCES, applianceCode, applianceFor, finish, PARTS } from "./materials.js";
+import { areaOf, roomMetrics, layoutDiff, WALL_H } from "./layout.js";
+import { APPLIANCES, applianceCode, applianceFor, finish, PARTS, standsIn } from "./materials.js";
 
 export const RATES = {
   transferShare: { value: 1.5, label: "Transfer tax, housing company shares", unit: "%", source: "Vero.fi", date: "2024-01-01" },
@@ -15,15 +15,19 @@ export const RATES = {
 
 export const STATUSES = { lead: "Lead", analyzing: "Analyzing", offer: "Offer made", purchased: "Purchased", renovating: "Renovating", listed: "Listed", sold: "Sold" };
 
+const DRY = ["living", "bedroom", "hall", "kitchen", "dining", "study", "closet", "storage"];
 export const PACKAGES = {
-  floor: { name: "New flooring", rooms: ["living", "bedroom", "hall", "kitchen"], value: 0.045, shared: true },
-  paint: { name: "Paint walls & ceiling", rooms: ["living", "bedroom", "hall", "kitchen"], value: 0.035, shared: true },
-  lights: { name: "Lighting & sockets", rooms: ["living", "bedroom", "hall", "kitchen"], value: 0.012, shared: true },
-  door: { name: "New interior door", rooms: ["bedroom", "bathroom"], value: 0.003 },
+  floor: { name: "New flooring", rooms: DRY, value: 0.045, shared: true },
+  paint: { name: "Paint walls & ceiling", rooms: DRY, value: 0.035, shared: true },
+  lights: { name: "Lighting & sockets", rooms: DRY, value: 0.012, shared: true },
+  door: { name: "New interior door", rooms: ["bedroom", "bathroom", "wc", "utility", "study", "closet", "storage"], value: 0.003 },
   kitchen: { name: "New kitchen", rooms: ["kitchen"], value: 0.1, group: "kitchen" },
   refresh: { name: "Kitchen refresh (doors & worktop)", rooms: ["kitchen"], value: 0.035, group: "kitchen" },
   bathroom: { name: "Full bathroom renovation", rooms: ["bathroom"], value: 0.09, group: "bath", wet: true },
-  fixtures: { name: "New bathroom fixtures only", rooms: ["bathroom"], value: 0.025, group: "bath", wet: true },
+  wc: { name: "Full WC renovation", rooms: ["wc"], value: 0.03, group: "bath", wet: true },
+  fixtures: { name: "New fixtures only", rooms: ["bathroom", "wc"], value: 0.025, small: 0.01, group: "bath", wet: true },
+  utility: { name: "Full utility room renovation", rooms: ["utility"], value: 0.03, wet: true },
+  fitted: { name: "Fitted rails & shelves", rooms: ["closet", "storage"], value: 0.006 },
   sauna: { name: "Renew sauna", rooms: ["sauna"], value: 0.012, wet: true },
   balcony: { name: "Balcony floor", rooms: ["balcony"], value: 0.008 },
 };
@@ -38,6 +42,7 @@ export const packagesFor = (room) => Object.entries(PACKAGES).filter(([, p]) => 
 const PRICED_BY = {
   "kitchen.cabinets": "fronts", "kitchen.refresh": "fronts", "kitchen.countertop": "counter", "kitchen.backsplash": "splash",
   "bathroom.wall_tiling": "wetWall", "bathroom.floor_tiling": "wetFloor", "bathroom.fixtures": "fittings", "doors.interior": "door",
+  "wc.fixtures": "fittings", "utility.cabinets": "fronts",
   "sauna.panelling": "saunaWood", "sauna.benches": "saunaWood", "balcony.floor": "deck",
 };
 
@@ -45,7 +50,7 @@ const PRICED_BY = {
 function applianceLines(room, project, kitchenTier) {
   const out = [];
   for (const [slot, appliance] of Object.entries(APPLIANCES)) {
-    if (appliance.room !== room.type) continue;
+    if (!standsIn(appliance, room)) continue;
     const id = applianceFor(project, slot, kitchenTier);
     // A freestanding cooker already has its own hob.
     if (slot === "hob" && applianceFor(project, "oven", kitchenTier) === "cooker") continue;
@@ -62,7 +67,7 @@ export function packageLines(room, pkg, tier, project = { style: "nordic" }) {
     const part = PRICED_BY[code];
     let level = part ? finish(project, room.id, part, tier)?.tier || tier : tier;
     // The basin cabinet and the taps are one set: the dearer of the two sets the level.
-    if (code === "bathroom.fixtures" && finish(project, room.id, "vanity", tier)?.tier === "premium") level = "premium";
+    if (["bathroom.fixtures", "wc.fixtures"].includes(code) && finish(project, room.id, "vanity", tier)?.tier === "premium") level = "premium";
     return [code, round1(qty), level];
   };
   switch (pkg) {
@@ -86,8 +91,20 @@ export function packageLines(room, pkg, tier, project = { style: "nordic" }) {
         q("bathroom.ceiling", floor), q("bathroom.fixtures", 1), q("bathroom.plumbing", 1), q("bathroom.electrical", 1), q("bathroom.ventilation", 1),
         ...(tier === "budget" ? [] : [q("bathroom.floor_heating", floor)]),
       ];
+    case "wc":
+      return [
+        q("bathroom.demolition", floor), q("bathroom.waterproofing", floor), q("bathroom.floor_tiling", floor), q("bathroom.wall_tiling", wall),
+        q("bathroom.ceiling", floor), q("wc.fixtures", 1), q("wc.plumbing", 1), q("bathroom.ventilation", 1), q("electrical.light", 1),
+      ];
     case "fixtures":
-      return [q("bathroom.fixtures", 1), q("bathroom.ventilation", 1)];
+      return [q(room.type === "wc" ? "wc.fixtures" : "bathroom.fixtures", 1), q("bathroom.ventilation", 1)];
+    case "utility":
+      return [
+        q("bathroom.demolition", floor), q("bathroom.waterproofing", floor), q("bathroom.floor_tiling", floor), q("bathroom.wall_tiling", wall), q("bathroom.ceiling", floor),
+        q("utility.cabinets", round1(Math.min(2.4, Math.max(room.w, room.d) * 0.6))), q("utility.plumbing", 1), q("bathroom.electrical", 1), q("bathroom.ventilation", 1),
+      ];
+    case "fitted":
+      return [q("storage.fitted", round1(Math.max(1, Math.min(4, room.w + room.d - 1))))];
     case "sauna":
       return [q("sauna.heater", 1), q("sauna.panelling", wall + floor), q("sauna.benches", 1), q("sauna.door", 1)];
     case "balcony":
@@ -137,15 +154,16 @@ export function estimate(project, layout, overrides = {}, today = null) {
     }
   }
   const diff = today && project.planAfter ? layoutDiff(today, layout) : null;
-  if (diff && (diff.removed > 0.05 || diff.added > 0.05)) {
+  if (diff && (diff.removed > 0.05 || diff.added > 0.05 || diff.newWet.length)) {
     const rows = [];
     if (diff.removed > 0.05) rows.push(["walls.demolish", round1(diff.removed * WALL_H)], ["walls.survey", 1]);
     if (diff.added > 0.05) rows.push(["walls.build", round1(diff.added * WALL_H)]);
+    if (diff.newWet.length) rows.push(["wet.new_drain", diff.newWet.length]);
     add(null, "layout", "mid", "Walls moved", rows);
   }
   const auto = [];
   if (groups.length) {
-    const demolishes = groups.some((g) => ["floor", "kitchen", "bathroom", "sauna", "layout"].includes(g.pkg));
+    const demolishes = groups.some((g) => ["floor", "kitchen", "bathroom", "wc", "utility", "sauna", "layout"].includes(g.pkg));
     if (project.buildYear < 1994 && demolishes) auto.push(["general.asbestos", 1]);
     if (groups.some((g) => g.pkg !== "appliances")) auto.push(["general.waste", 1], ["general.cleaning", project.area]);
   }
@@ -170,12 +188,12 @@ export function packageValue(project, layout, room, pkg, tier, year) {
   let share = 1;
   if (def.shared) {
     const dry = layout.rooms.filter((r) => def.rooms.includes(r.type));
-    share = (room.w * room.d) / dry.reduce((s, r) => s + r.w * r.d, 0);
+    share = areaOf(room) / dry.reduce((s, r) => s + areaOf(r), 0);
   }
   // Hand-picked materials shift the value the same way they shift the quality.
   const picks = Object.keys(PARTS).filter((part) => project.finishes?.[room.id]?.[part] !== undefined && PARTS[part].packages.includes(pkg) && PARTS[part].table[project.finishes[room.id][part]]?.code);
   const quality = picks.length ? picks.reduce((sum, part) => sum + TIER_VALUE[PARTS[part].table[project.finishes[room.id][part]].tier], 0) / picks.length : TIER_VALUE[tier];
-  let value = project.market.asIs * def.value * share * quality * (CONDITION_VALUE[project.condition] ?? 1);
+  let value = project.market.asIs * ((room.type === "wc" && def.small) || def.value) * share * quality * (CONDITION_VALUE[project.condition] ?? 1);
   if (def.wet && pipeRenovationSoon(project, year)) value *= 0.3;
   return value;
 }
@@ -302,10 +320,11 @@ export function risks(project, result, year) {
   }
   if (isShare && !project.lastPipe && year - project.buildYear >= 45 && !(project.pts || []).some((m) => m.kind === "pipe"))
     add("high", "Pipe renovation may be due", `The building is ${year - project.buildYear} years old with no pipe renovation on record. Ask the isännöitsijä.`);
-  if (pipeRenovationSoon(project, year) && Object.values(project.scope).some((s) => s.bathroom || s.fixtures || s.sauna))
+  if (pipeRenovationSoon(project, year) && Object.values(project.scope).some((s) => s.bathroom || s.fixtures || s.sauna || s.wc || s.utility))
     add("high", "Bathroom work would be redone by the pipe renovation", "The housing company will open the wet rooms soon, so the model counts only 30 % of the added value.");
   const diff = result.est.diff;
   if (diff?.removed > 0.05) add("high", "Removing walls needs approval", `${diff.removed.toFixed(1)} m of wall comes out. A structural check and the housing company's permission come first; some walls carry the building and stay.`);
+  if (diff?.newWet.length) add("high", `New ${diff.newWet.map((r) => r.name).join(" and ")} needs water, a drain and exhaust air`, "The housing company decides whether new wet rooms are allowed and where the drains can run. Ask before you buy. The estimate has a provisional sum for the pipes.");
   if (diff?.wet.length) add("high", `${diff.wet.map((r) => r.name).join(" and ")} moved or resized`, "Moving wet rooms is often refused. It needs approval, new waterproofing and usually new drains, which may not be possible.");
   if (diff?.kitchen.length) add("medium", "Kitchen moved", "Water and drain runs have to follow. Ask a plumber before counting on it.");
   if (project.buildYear < 1994) add("medium", "Asbestos survey required", `Built ${project.buildYear}. Survey before demolishing floors, walls or wet rooms.`);

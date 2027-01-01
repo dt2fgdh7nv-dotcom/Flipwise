@@ -1,32 +1,33 @@
 // Textures for the 3D model: drawn on canvas from photographed wood, cloth and plaster, in any colour and layout.
-// Until the photos have loaded, everything is drawn from scratch.
+// Without the photos, everything is drawn from scratch.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
-import { assetsReady, patch, photoSurface, relief } from "./assets.js";
+import { assetsReady, patch, patchMetres, photoSurface, relief } from "./assets.js";
+import { lean } from "./device.js";
+import { scratch, ship, textureCache } from "./gpu.js";
 
-const cache = new Map();
+const cache = textureCache();
 
-function canvas(size, draw) {
-  const c = document.createElement("canvas");
-  c.width = c.height = size;
-  draw(c.getContext("2d"), size);
-  return c;
-}
-
-function asTexture(c, metres, { color = true } = {}) {
+/** `draw` works on a size × size sheet; `scale` is how finely that is stored. */
+function drawn(size, metres, draw, { color = true, scale = 1 } = {}) {
+  const c = scratch(Math.round(size * scale)), g = c.getContext("2d");
+  g.scale(scale, scale);
+  draw(g, size);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (color) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  else t.format = THREE.RedFormat; // heights need one number per pixel, not four
+  t.anisotropy = lean ? 4 : 8;
   t.userData.metres = metres;
-  return t;
+  return ship(t);
 }
 
 /** Colour texture with an optional bump map (grooves, weave) attached to it. */
 function texture(name, size, metres, draw, bump) {
   const key = `${name}|${assetsReady()}`;
   if (!cache.has(key)) {
-    const t = asTexture(canvas(size, draw), metres);
-    if (bump) t.userData.bump = asTexture(canvas(size, bump), metres, { color: false });
+    const large = size >= 1024;
+    const t = drawn(size, metres, draw, { scale: large && lean ? 0.75 : 1 });
+    if (bump) t.userData.bump = drawn(size, metres, bump, { color: false, scale: large ? 0.5 : 1 });
     cache.set(key, t);
   }
   return cache.get(key);
@@ -148,11 +149,11 @@ export const planks = (base, { spread = 16, rows = 10, worn = false, seed = 7, v
 
 /** One continuous sheet of wood: cabinet fronts, worktops and furniture. */
 export function veneer(base, { vertical = false, ...boards } = {}) {
-  const found = patch("oak", base, 1.35);
-  if (!found) return planks(base, { vertical, ...boards });
-  return texture(`veneer:${base}:${vertical}`, 1024, found.metres, (g, s) => {
+  const metres = patchMetres("oak");
+  if (!metres) return planks(base, { vertical, ...boards });
+  return texture(`veneer:${base}:${vertical}`, 1024, metres, (g, s) => {
     upright(g, s, vertical);
-    g.drawImage(found.canvas, 0, 0, s, s);
+    g.drawImage(patch("oak", base, 1.35).canvas, 0, 0, s, s);
   });
 }
 
@@ -160,7 +161,7 @@ export const herringbone = (base) => {
   const draw = (colour) => (g, s) => {
     const r = random(11);
     const photo = colour && patch("oak", base, 1.35);
-    const len = s / 4, w = s / 16;
+    const len = s / 4, w = s / 16, size = photo && photo.canvas.width, fine = size / 1024;
     g.fillStyle = colour ? base : "#fff";
     g.fillRect(0, 0, s, s);
     // Columns of blocks laid at alternating 45 degree angles form the chevron.
@@ -180,8 +181,8 @@ export const herringbone = (base) => {
           g.clip();
           g.translate(x0, y0);
           g.rotate((dir * Math.PI) / 4);
-          const k = 1.6, w0 = len * 1.3 * k, h0 = w * 3 * k;
-          g.drawImage(photo.canvas, r() * (1024 - w0), r() * (1024 - h0), w0, h0, -len * 0.2, -w, len * 1.3, w * 3);
+          const k = 1.6 * fine, w0 = len * 1.3 * k, h0 = w * 3 * k;
+          g.drawImage(photo.canvas, r() * (size - w0), r() * (size - h0), w0, h0, -len * 0.2, -w, len * 1.3, w * 3);
           const step = r() - 0.5;
           g.fillStyle = step > 0 ? `rgba(255,244,225,${step * 0.3})` : `rgba(30,15,5,${-step * 0.45})`;
           g.fillRect(-len, -len, len * 3, len * 3);
@@ -273,37 +274,49 @@ export const stone = (base, { veins = false } = {}) =>
     if (veins) marbleVeins(g, s, r);
   });
 
-/** Marble: long diagonal veins, broken up by turbulence, with finer ones branching off. */
-function marbleVeins(g, s, r) {
-  // Value noise on a grid that wraps around, so that the slab repeats without a seam.
-  const layer = (n) => {
-    const grid = Array.from({ length: n * n }, () => r() * 2 - 1);
-    return (u, v) => {
-      const x = u * n, y = v * n, x0 = Math.floor(x), y0 = Math.floor(y);
-      const a = x - x0, b = y - y0, p = a * a * (3 - 2 * a), q = b * b * (3 - 2 * b);
-      const at = (i, j) => grid[(((j % n) + n) % n) * n + (((i % n) + n) % n)];
-      return (at(x0, y0) * (1 - p) + at(x0 + 1, y0) * p) * (1 - q) + (at(x0, y0 + 1) * (1 - p) + at(x0 + 1, y0 + 1) * p) * q;
-    };
-  };
-  const stack = (from, count) => {
-    const layers = Array.from({ length: count }, (_, i) => layer(from * 2 ** i));
-    return (u, v) => layers.reduce((sum, f, i) => sum + f(u, v) / 2 ** i, 0);
-  };
-  const bend = stack(3, 5), twist = stack(4, 5), where = stack(2, 2), cloud = stack(3, 4);
-  const line = (phase) => Math.abs(Math.sin(phase * Math.PI));
-  const pixels = g.getImageData(0, 0, s, s), d = pixels.data;
-  for (let y = 0; y < s; y++)
-    for (let x = 0; x < s; x++) {
-      const u = x / s, v = y / s;
-      const b = bend(u, v), t = twist(u, v), w = Math.max(0, Math.min(1, 0.45 + where(u, v) * 0.9));
-      const main = line(u + 2 * v + b * 0.42), fine = line(3 * u + 4 * v + t * 0.9 + b * 0.5);
-      const ink = Math.min(0.55, w * (0.34 * Math.exp(-main * 26) + 0.16 * Math.exp(-main * 4.5)) + (1 - w * 0.6) * 0.1 * Math.exp(-fine * 20) + Math.max(0, cloud(u, v)) * 0.05);
-      const i = (y * s + x) * 4;
-      d[i] += (116 - d[i]) * ink;
-      d[i + 1] += (113 - d[i + 1]) * ink;
-      d[i + 2] += (110 - d[i + 2]) * ink;
+/** Soft random hills and valleys that wrap around, so that whatever is made from them repeats without a seam. */
+function hills(r, size, from, count) {
+  const out = new Float32Array(size * size);
+  for (let k = 0; k < count; k++) {
+    const n = from * 2 ** k, strength = 1 / 2 ** k, grid = Float32Array.from({ length: n * n }, () => r() * 2 - 1);
+    const cell = new Uint16Array(size), ease = new Float32Array(size);
+    for (let i = 0; i < size; i++) {
+      const at = (i / size) * n, a = at - Math.floor(at);
+      cell[i] = Math.floor(at);
+      ease[i] = a * a * (3 - 2 * a);
     }
-  g.putImageData(pixels, 0, 0);
+    for (let y = 0, i = 0; y < size; y++) {
+      const top = cell[y] * n, low = ((cell[y] + 1) % n) * n, q = ease[y];
+      for (let x = 0; x < size; x++, i++) {
+        const c = cell[x], e = (c + 1) % n, p = ease[x];
+        const above = grid[top + c] * (1 - p) + grid[top + e] * p, below = grid[low + c] * (1 - p) + grid[low + e] * p;
+        out[i] += (above * (1 - q) + below * q) * strength;
+      }
+    }
+  }
+  return out;
+}
+
+let veins = null;
+/** Marble: long diagonal veins, broken up by turbulence, with finer ones branching off. Worked out once, for any colour. */
+function marbleVeins(g, s, r) {
+  if (!veins) {
+    const n = 512;
+    veins = document.createElement("canvas");
+    veins.width = veins.height = n;
+    const bend = hills(r, n, 3, 5), twist = hills(r, n, 4, 5), where = hills(r, n, 2, 2), cloud = hills(r, n, 3, 4);
+    const line = (phase) => Math.abs(Math.sin(phase * Math.PI));
+    const ink = new ImageData(n, n);
+    for (let y = 0, i = 0; y < n; y++)
+      for (let x = 0; x < n; x++, i++) {
+        const u = x / n, v = y / n, w = Math.max(0, Math.min(1, 0.45 + where[i] * 0.9));
+        const main = line(u + 2 * v + bend[i] * 0.42), fine = line(3 * u + 4 * v + twist[i] * 0.9 + bend[i] * 0.5);
+        const dark = w * (0.34 * Math.exp(-main * 26) + 0.16 * Math.exp(-main * 4.5)) + (1 - w * 0.6) * 0.1 * Math.exp(-fine * 20) + Math.max(0, cloud[i]) * 0.05;
+        ink.data.set([116, 113, 110, Math.min(0.55, dark) * 255], i * 4);
+      }
+    veins.getContext("2d").putImageData(ink, 0, 0);
+  }
+  g.drawImage(veins, 0, 0, s, s);
 }
 
 export const tiles = (base, grout, { n = 6, metres = 0.9, jitter = 8, mottled = false } = {}) => {
@@ -338,8 +351,8 @@ export const tiles = (base, grout, { n = 6, metres = 0.9, jitter = 8, mottled = 
         g.globalCompositeOperation = "overlay";
         for (let i = 0; i < n; i++)
           for (let j = 0; j < n; j++) {
-            const w = Math.min(1000, (metres / n / 1.6) * 1024);
-            g.drawImage(clouds.canvas, r() * (1024 - w), r() * (1024 - w), w, w, i * t, j * t, t, t);
+            const size = clouds.canvas.width, w = Math.min(0.97, metres / n / 1.6) * size;
+            g.drawImage(clouds.canvas, r() * (size - w), r() * (size - w), w, w, i * t, j * t, t, t);
           }
         g.globalCompositeOperation = "source-over";
       } else if (mottled)

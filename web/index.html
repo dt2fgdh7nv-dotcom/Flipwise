@@ -3,14 +3,47 @@
 <head>
 <meta charset="utf-8">
 <title>FlipWise</title>
-<meta name="claude:search" content="A working demo of a tool for flipping apartments and rowhouses in Finland. Spin a 3D model of the home, wipe between today and after renovation, and watch cost, sale price and profit change. It has a money model, a client report and an AI assistant. All properties are fictional.">
+<meta name="claude:search" content="A working demo of a tool for flipping apartments and rowhouses in Finland. Spin a 3D model of the home, wipe between today and after renovation, and watch cost, sale price and profit change. Draw your own layout: add a separate WC, split, move and resize rooms. It has a money model, a client report and an AI assistant. All properties are fictional.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="app"><p class="boot">Loading FlipWise…</p></div>
-<script type="module" src="js/main.js"></script>
+<div id="app"><p class="boot" id="boot" role="status">Loading FlipWise…</p></div>
+<script>
+// Starts the app. On a shaky connection it tries again by itself, and if that doesn't help it offers a button.
+(function () {
+  var src = "js/main.js", tries = 0;
+  function trouble(text) {
+    if (window.__flipwiseStarted) return;
+    var boot = document.getElementById("boot"), button = document.createElement("button");
+    if (!boot) return;
+    boot.textContent = text + " ";
+    button.type = "button";
+    button.textContent = "Reload";
+    button.onclick = function () { location.reload(); };
+    boot.appendChild(button);
+  }
+  function start() {
+    var script = document.createElement("script");
+    script.type = "module";
+    script.src = src + (tries % 2 ? "?try=" + tries : "");
+    script.onerror = function () {
+      script.remove();
+      if (++tries < 6) setTimeout(start, 400 * Math.pow(2, tries));
+      else trouble("FlipWise could not be downloaded. Check the connection and try again.");
+    };
+    document.head.appendChild(script);
+  }
+  start();
+  window.addEventListener("online", function () { if (tries >= 6 && !window.__flipwiseStarted) { tries = 0; start(); } });
+  setTimeout(function () { trouble("This is taking longer than it should."); }, 30000);
+  // The typefaces are a nicety: nothing waits for them.
+  var fonts = document.createElement("link");
+  fonts.rel = "stylesheet";
+  fonts.href = "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap";
+  document.head.appendChild(fonts);
+})();
+</script>
 </body>
 </html>

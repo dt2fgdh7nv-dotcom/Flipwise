@@ -1,11 +1,10 @@
 // The full-stage photo: starts the ray tracer, shows progress and saves the result.
 import { useEffect, useRef, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
-import { startPhoto } from "../photo.js";
+import { load3D } from "../load3d.js";
 import { capability } from "../claude.js";
 import { html } from "../ui.js";
 
-export function PhotoOverlay({ viewer, name, onClose }) {
-  const host = useRef(null);
+export function PhotoOverlay({ name, onClose }) {
   const render = useRef(null);
   const [samples, setSamples] = useState(0);
   const [state, setStateText] = useState("preparing"); // preparing | rendering | done | failed
@@ -19,7 +18,9 @@ export function PhotoOverlay({ viewer, name, onClose }) {
     const start = () => requestAnimationFrame(() => requestAnimationFrame(async () => {
       if (cancelled) return;
       try {
-        const photo = await startPhoto(viewer.current, host.current, {
+        const { startPhoto, studio } = await load3D();
+        const photo = await startPhoto(studio(), {
+          onLost: () => setStateText("failed"),
           onProgress: (done, target) => {
             setSamples(done);
             setStateText(done >= target ? "done" : "rendering");
@@ -52,12 +53,11 @@ export function PhotoOverlay({ viewer, name, onClose }) {
 
   return html`
     <div class="photo-overlay">
-      <div class="photo-host" ref=${host}></div>
       <div class="photo-bar" role="status">
         <span>${state === "failed" ? "This device could not ray trace the picture. The normal 3D view still works."
-          : state === "preparing" ? "Preparing the photo…"
+          : state === "preparing" || !samples ? "Preparing the photo…"
           : state === "done" ? "Photo ready."
-          : `Developing… ${samples} passes. It gets sharper the longer you wait.`}</span>
+          : `Developing… ${samples} ${samples === 1 ? "pass" : "passes"}. It gets sharper the longer you wait.`}</span>
         ${note ? html`<span>${note}</span>` : null}
         ${downloads && samples > 8 ? html`<button type="button" id="save-photo" onClick=${save}>Save picture</button>` : null}
         <button type="button" id="close-photo" onClick=${onClose}>Back to 3D</button>

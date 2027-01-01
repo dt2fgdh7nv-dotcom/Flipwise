@@ -4,16 +4,18 @@ import { ITEMS, TIERS } from "../web/js/catalog.js";
 import { generateLayout, parseLayout } from "../web/js/layout.js";
 import { analyze, analyzeDeal, capitalIncomeTax, estimate, maxOffer, packageLines, packagesFor, payoff, setPackage, unitPrice, PACKAGES } from "../web/js/engine.js";
 import { demoProjects, newProject } from "../web/js/data.js";
-import { afterPlan, buildPlan, layoutDiff, linkKey, todayPlan, toSpec } from "../web/js/layout.js";
-import { moveWall, setLink } from "../web/js/edit.js";
+import { afterPlan, areaOf, buildPlan, cellsOf, layoutDiff, linkKey, todayPlan, todaySpec, toSpec, unreachable } from "../web/js/layout.js";
+import { addRoom, blankSpec, drawRoom, footprint, moveWall, relocate, removeRoom, scaleTo, setLink, splitRoom } from "../web/js/edit.js";
+import { furnitureFor } from "../web/js/arrange.js";
 import { applyPrices, marketResult, priceChanges, wanted } from "../web/js/live.js";
 import { officialMarket, officialPrice } from "../web/js/statfin.js";
 
 const [kallio, porvoo, tikkurila] = ["kallio", "porvoo", "tikkurila"].map((id) => demoProjects().find((p) => p.id === id));
-const layouts = ["1h+kk", "1h+k", "2h+k", "2h+kt+s", "3h+k", "3h+k+s", "4h+k+s", "5h+k+s"];
+const layouts = ["1h+kk", "1h+k", "2h+k", "2h+kt+s", "3h+k", "3h+k+s", "4h+k+s", "5h+k+s", "2h+k+wc", "3h+k+khh+wc+s", "4h+k+wc+vh", "4h+k+khh+wc+vh+s"];
 
 test("layout notation", () => {
-  assert.deepEqual(parseLayout("3h + k + s"), { bedrooms: 2, kitchenette: false, sauna: true });
+  assert.deepEqual(parseLayout("3h + k + s"), { bedrooms: 2, kitchenette: false, sauna: true, wc: false, utility: false, closet: false });
+  assert.deepEqual(parseLayout("4h+k+khh+wc+vh+s"), { bedrooms: 3, kitchenette: false, sauna: true, wc: true, utility: true, closet: true });
   assert.equal(parseLayout("1h+kk").kitchenette, true);
 });
 
@@ -23,18 +25,19 @@ test("floor plans have no overlaps, match the area, and every room is reachable"
       for (const balcony of [false, true]) {
         const plan = generateLayout({ area, layout, sauna: false, balcony });
         const indoor = plan.rooms.filter((r) => !r.outdoor);
-        const total = indoor.reduce((s, r) => s + r.w * r.d, 0);
+        const total = indoor.reduce((s, r) => s + areaOf(r), 0);
         assert.ok(Math.abs(total - area) < 0.5, `${layout} ${area}: ${total}`);
-        for (const a of indoor)
-          for (const b of indoor)
+        const cells = plan.cells.filter((r) => !r.outdoor);
+        for (const a of cells)
+          for (const b of cells)
             if (a !== b) {
               const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
               const oz = Math.min(a.z + a.d, b.z + b.d) - Math.max(a.z, b.z);
               assert.ok(ox < 0.01 || oz < 0.01, `${layout} ${area}: ${a.id} overlaps ${b.id}`);
             }
         const seen = new Set(["hall"]);
-        for (let i = 0; i < plan.rooms.length; i++)
-          for (const r of plan.rooms) if (seen.has(r.id)) for (const d of r.doors) seen.add(d.to);
+        for (let i = 0; i < plan.cells.length; i++)
+          for (const r of plan.cells) if (seen.has(r.id)) for (const d of r.doors) seen.add(d.to);
         for (const r of plan.rooms) assert.ok(seen.has(r.id), `${layout} ${area} balcony=${balcony}: ${r.id} unreachable`);
       }
 });
@@ -213,17 +216,97 @@ test("official prices: by postal code and size, neighbours when there are few sa
   assert.ok(market.asIs / kallio.area < two.perM2 && market.ceilingPerM2 > two.perM2);
 });
 
-test("furniture pack: every model the app places exists, with its photos and a whole mesh", async () => {
-  const { readFile, access } = await import("node:fs/promises");
+test("asset groups: every model the app places is in one, with pictures inside the sheet and a whole mesh", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { default: sharp } = await import("sharp");
   const at = (p) => new URL(`../web/${p}`, import.meta.url);
-  const pack = JSON.parse(await readFile(at("assets/assets.json"), "utf8"));
+  const models = {};
+  for (const group of ["surfaces", "decor", "today", "mid", "premium"]) {
+    const found = JSON.parse(await readFile(at(`assets/${group}.json`), "utf8"));
+    const { width, height } = await sharp(await readFile(at(`assets/${group}.jpg`))).metadata();
+    assert.ok(width <= 4096 && height <= 4096, `${group}.jpg is ${width} x ${height}, too large for some phones`);
+    for (const [name, { parts, data }] of Object.entries(found.models || {})) {
+      models[name] = group;
+      const even = (n) => n + (n % 2);
+      const bytes = parts.reduce((n, p) => n + p.vertices * 10 + p.indices * 2 + even(p.vertices * 3), 0);
+      assert.equal(Buffer.from(data, "base64").length, bytes, `${name} is cut short`);
+      for (const p of parts) for (const box of [p.map, p.normal, p.arm]) if (box) assert.ok(box[0] + box[2] <= width && box[1] + box[2] <= height, `${name} has a picture outside ${group}.jpg`);
+    }
+  }
   const source = await readFile(at("js/furniture.js"), "utf8");
   const used = new Set([...source.matchAll(/"((?:old|vase|armchair|coffee|tv|nightstand|shelf|chair|desk)-[a-z]+|plant|succulent|bowl|basket)"/g)].map((m) => m[1]));
-  for (const name of used) assert.ok(pack.models[name], `no model called ${name}`);
-  for (const [name, { parts, data }] of Object.entries(pack.models)) {
-    const even = (n) => n + (n % 2);
-    const bytes = parts.reduce((n, p) => n + p.vertices * 10 + p.indices * 2 + even(p.vertices * 3), 0);
-    assert.equal(Buffer.from(data, "base64").length, bytes, `${name} is cut short`);
-    for (const p of parts) for (const file of [p.map, p.normal, p.arm]) if (file) await access(at(`assets/${file}`));
+  for (const name of used) assert.ok(models[name], `no model called ${name}`);
+});
+
+/* ------------------------------------------------------------ custom layouts */
+
+const overlapping = (spec) => spec.rooms.filter((a, i) => spec.rooms.some((b, j) => j > i && Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.02 && Math.min(a.z + a.d, b.z + b.d) - Math.max(a.z, b.z) > 0.02));
+const floorArea = (spec) => spec.rooms.filter((r) => r.type !== "balcony").reduce((n, r) => n + r.w * r.d, 0);
+const sound = (spec, what) => {
+  assert.equal(overlapping(spec).length, 0, `${what}: rooms overlap`);
+  const { noEntry, rooms } = unreachable(buildPlan(spec));
+  assert.ok(!noEntry, `${what}: no front door`);
+  assert.deepEqual(rooms.map((r) => r.id), [], `${what}: unreachable`);
+};
+const homes = [...demoProjects(), ...[30, 55, 75, 110].map((area, i) => newProject({ type: "apartment", ownership: "share", area, layout: ["1h+kk", "2h+k", "3h+k+s", "4h+k+wc+s"][i], price: 200000, debtShare: 0, buildYear: 1965, hoitovastike: 200, asIs: 210000, city: "Helsinki" }))];
+
+test("a separate WC can be added to any home, as it is today or after, and taken away again", () => {
+  for (const p of homes) {
+    const spec = todaySpec(p), made = addRoom(spec, "wc", footprint(spec));
+    assert.ok(made, `${p.name}: no space for a WC`);
+    sound(made.spec, p.name);
+    assert.ok(Math.abs(floorArea(made.spec) - floorArea(spec)) < 0.1, "the floor area stays");
+    const wc = buildPlan(made.spec).rooms.find((r) => r.id === made.id);
+    assert.equal(wc.type, "wc");
+    assert.ok(areaOf(wc) >= 0.9 && areaOf(wc) < 3, `${p.name}: WC of ${areaOf(wc)} m2`);
+    const types = furnitureFor({ ...p, furniture: {} }, wc).map((i) => i.type);
+    assert.ok(types.includes("toilet") && types.includes("handBasin"), `${p.name}: ${types}`);
+    sound(removeRoom(made.spec, made.id), `${p.name} without it`);
   }
+});
+
+test("a WC that is there already costs less than one that needs a new drain", () => {
+  const spec = todaySpec(kallio), made = addRoom(spec, "wc", footprint(spec));
+  const scope = setPackage(kallio.scope, made.id, "wc", "mid");
+  const priced = (p) => estimate(p, afterPlan(p), {}, todayPlan(p)), cost = (p) => priced(p).total;
+  const there = { ...kallio, plan: made.spec, scope }, fresh = { ...kallio, planAfter: made.spec, scope };
+  const lines = (p) => priced(p).lines.map((l) => l.code);
+  assert.ok(!lines(there).includes("wet.new_drain"));
+  assert.ok(lines(fresh).includes("wet.new_drain"));
+  assert.ok(cost(fresh) > cost(there));
+  assert.ok(cost(there) > cost(kallio));
+});
+
+test("rooms can be split, drawn, made L-shaped and moved over others", () => {
+  const spec = todaySpec(tikkurila), box = footprint(spec), m2 = floorArea(spec);
+  const halves = splitRoom(spec, "bathroom", "x", "wc", box) || splitRoom(spec, "bathroom", "z", "wc", box);
+  sound(halves.spec, "split");
+  const living = spec.rooms.find((r) => r.id === "living");
+  const corner = { x: living.x + 0.05, z: living.z + living.d - 1.6, w: 1.5, d: 1.55 };
+  const drawn = drawRoom(spec, corner, "closet", box);
+  sound(drawn.spec, "drawn");
+  assert.ok(Math.abs(floorArea(drawn.spec) - m2) < 0.1);
+  assert.equal(buildPlan(drawn.spec).rooms.find((r) => r.id === "living").parts?.length > 0 || cellsOf(buildPlan(drawn.spec).rooms.find((r) => r.id === "living")).length > 1, true, "the living room becomes L-shaped");
+  const kitchen = spec.rooms.find((r) => r.id === "kitchen");
+  const grown = drawRoom(spec, { x: kitchen.x, z: kitchen.z + kitchen.d, w: 1.4, d: 1.2 }, "kitchen", box, { into: "kitchen" });
+  sound(grown.spec, "L-shaped kitchen");
+  assert.ok(areaOf(buildPlan(grown.spec).rooms.find((r) => r.id === "kitchen")) > kitchen.w * kitchen.d + 1);
+  const moved = relocate(spec, "kitchen", living.x + 0.5, living.z + 1, box);
+  sound(moved, "moved");
+  assert.ok(Math.abs(floorArea(moved) - m2) < 0.1);
+});
+
+test("starting from scratch, and scaling to the listed size", () => {
+  const blank = blankSpec();
+  sound(blank, "blank");
+  const big = scaleTo(todaySpec(kallio), 60);
+  assert.ok(Math.abs(floorArea(big) - 60) < 0.3);
+  sound(big, "scaled");
+});
+
+test("layouts saved by the earlier version still work", () => {
+  const old = { rooms: [{ id: "hall", type: "hall", name: "Hallway", x: 0, z: 0, w: 2, d: 2 }, { id: "bathroom", type: "bathroom", name: "Bathroom", x: 2, z: 0, w: 2, d: 2 }, { id: "living", type: "living", name: "Living room", x: 0, z: 2, w: 4, d: 4 }], links: { "d:hall:living": { type: "open" } }, windows: {}, entry: { room: "hall", side: "back", t: 0.5 } };
+  sound(old, "old");
+  const plan = afterPlan({ ...kallio, planAfter: old });
+  assert.ok(plan.rooms.find((r) => r.id === "hall").doors.find((d) => d.to === "living").open);
 });

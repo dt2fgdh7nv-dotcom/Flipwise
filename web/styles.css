@@ -44,6 +44,7 @@ h3 { font-size: 15px; }
 p { margin: 0; }
 [hidden] { display: none !important; }
 .boot { padding: 40px; color: var(--muted); }
+.trouble { align-items: flex-start; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .good { color: var(--good); }
@@ -100,7 +101,11 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .stage { position: relative; flex: 1; min-height: 360px; background: var(--stage); overflow: hidden; user-select: none; }
 .canvas-host { position: absolute; inset: 0; }
 .canvas-host canvas { display: block; cursor: grab; }
-.stage-message { position: absolute; inset: 40% 24px auto; text-align: center; color: var(--muted); }
+.stage-message { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: color-mix(in srgb, var(--surface) 86%, transparent); }
+.stage-message p { margin: 0; max-width: 42ch; }
+.stage-plan { position: absolute; inset: 64px 24px 40px; animation: waiting 1.6s ease-in-out infinite alternate; }
+@keyframes waiting { from { opacity: 0.35; } to { opacity: 0.8; } }
+@media (prefers-reduced-motion: reduce) { .stage-plan { animation: none; opacity: 0.6; } }
 .stage-tools { position: absolute; top: 12px; display: flex; gap: 8px; flex-wrap: wrap; z-index: 4; }
 .top-left { left: 12px; }
 .top-right { right: 12px; justify-content: flex-end; }
@@ -227,12 +232,15 @@ tr.strong > * { font-weight: 700; }
 .new-property { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .new-property .field-grid { width: 100%; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .check { display: flex; gap: 8px; align-items: center; }
+.extras { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.extras legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 14px; }
 .search { max-width: 280px; }
 .price-table td input { width: 118px; }
 .price-table small { display: block; color: var(--muted); }
 .price-table .chip { margin: 0; }
 .pictures { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .pictures figure { margin: 0; }
+.pictures.waiting div { aspect-ratio: 1200 / 780; display: grid; place-items: center; border-radius: var(--radius); border: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .pictures img { width: 100%; border-radius: var(--radius); border: 1px solid var(--line); display: block; }
 .pictures figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
 
@@ -333,15 +341,15 @@ tr.strong > * { font-weight: 700; }
 .editor-panel button { font-size: 13px; padding: 4px 10px; }
 .connections { display: flex; flex-direction: column; gap: 6px; }
 .connections .row > span { min-width: 120px; }
+.good-note { color: var(--good); background: color-mix(in srgb, var(--good) 11%, var(--surface)); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
 .warn-note { color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
 .grid-line { fill: none; stroke: var(--line); stroke-width: 0.012; }
 .limit { fill: none; stroke: var(--muted); stroke-width: 0.035; stroke-dasharray: 0.14 0.1; pointer-events: none; }
 .plan-room > rect:first-child { stroke: #2d3b39; stroke-width: 0.07; cursor: move; }
-.plan-room .wall { fill: none; stroke: none; pointer-events: none; }
+.joint { stroke-width: 0.13; pointer-events: none; }
 .plan-room.on > rect:first-child { stroke: var(--accent); stroke-width: 0.11; }
 .editor text { text-anchor: middle; fill: #1f2d2b; pointer-events: none; font-family: var(--body); }
-.room-name { font-size: 0.23px; font-weight: 700; }
-.room-size { font-size: 0.18px; }
+.room-name { font-weight: 700; }
 .opening .gap { stroke: #f7f7f4; stroke-width: 0.11; }
 .opening.window .mark { stroke: #4a93c9; stroke-width: 0.08; }
 .opening.door .mark { stroke: none; }
@@ -350,6 +358,15 @@ tr.strong > * { font-weight: 700; }
 .opening .swing { fill: none; stroke: #6a7d79; stroke-width: 0.02; pointer-events: none; }
 .opening text { font-size: 0.16px; font-weight: 700; }
 .handle { fill: #fff; stroke: var(--accent); stroke-width: 0.04; }
+.handle .reach { fill: transparent; stroke: none; }
+.canvas-cover { fill: transparent; cursor: crosshair; }
+.sketch { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 0.05; stroke-dasharray: 0.14 0.08; pointer-events: none; }
+.sketch.no { fill: color-mix(in srgb, var(--bad) 18%, transparent); stroke: var(--bad); }
+.zoom { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; z-index: 3; }
+.zoom button { width: 36px; height: 36px; padding: 0; font-size: 20px; line-height: 1; }
+.draw-bar { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 12px; background: var(--accent-soft); font-size: 14px; }
+.draw-bar select { padding: 4px 8px; }
+.draw-bar button { padding: 4px 12px; font-size: 13px; }
 .handle.ns { cursor: ns-resize; }
 .handle.ew { cursor: ew-resize; }
 .handle.nwse { cursor: nwse-resize; }
@@ -362,14 +379,13 @@ tr.strong > * { font-weight: 700; }
 .item text { font-size: 0.14px; font-weight: 600; }
 @media (max-width: 980px) {
   .stage.editing { height: auto; overflow: visible; }
-  .editor svg { flex: none; height: 56vh; }
+  .editor svg { flex: none; min-height: 0; height: clamp(240px, calc(100vw * var(--shape)), 60vh); }
   .editor-panel { max-height: none; }
 }
 
 /* ---------- photo ---------- */
 .photo-overlay { position: absolute; inset: 0; z-index: 8; }
-.photo-host { position: absolute; inset: 0; }
-.photo-host canvas { display: block; }
+.stage.photographing .room-labels, .stage.photographing .divider, .stage.photographing .stage-hint, .stage.photographing .stage-tools { display: none; }
 .photo-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 90%, transparent); font-size: 13.5px; }
 .photo-bar button { font-size: 13px; padding: 4px 12px; }
 .photo-tool { right: 12px; }

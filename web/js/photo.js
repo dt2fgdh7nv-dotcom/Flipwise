@@ -1,8 +1,9 @@
 // A ray-traced picture of what the 3D view is showing: real bounced light, soft shadows and reflections.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
-
-import { panorama } from "./assets.js";
+import { loadGroup, panorama } from "./assets.js";
 import { createCleaner } from "./clean.js";
+import { lean } from "./device.js";
+import { loadTracer } from "./load3d.js";
 
 const emissiveCopies = new WeakMap();
 
@@ -68,8 +69,7 @@ function areaLight(scene, colour, intensity, width, height, position, target) {
 function photoScene(viewer) {
   const model = viewer.mode === "before" ? viewer.before : viewer.after;
   const inside = viewer.view === "walk";
-  viewer.before.group.visible = model === viewer.before;
-  viewer.after.group.visible = model === viewer.after;
+  for (const m of [viewer.before, viewer.after]) if (m) m.group.visible = m === model;
   viewer.applyCut(model);
   model.group.updateMatrixWorld(true);
 
@@ -79,7 +79,7 @@ function photoScene(viewer) {
     const materials = Array.isArray(o.material) ? o.material : [o.material];
     // Painted-on contact shadows and window panes aren't needed when light is traced properly.
     if (materials.some((m) => m.isMeshBasicMaterial || m.userData.pane)) return;
-    const material = photoMaterial(o.material, model.ceilings.includes(o));
+    const material = photoMaterial(o.material, o.userData.ceiling);
     const mesh = new THREE.Mesh(material.normalMap ? withTangents(o.geometry) : o.geometry, material);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(o.matrixWorld);
@@ -97,7 +97,7 @@ function photoScene(viewer) {
   scene.add(sun, sun.target);
 
   const offset = model.offset;
-  for (const room of model.plan.rooms) {
+  for (const room of model.plan.cells) {
     if (room.outdoor) continue;
     const centre = new THREE.Vector3(room.x + room.w / 2 + offset.x, 2.54, room.z + room.d / 2 + offset.z);
     if (inside) {
@@ -122,78 +122,119 @@ function photoScene(viewer) {
   return scene;
 }
 
-/**
- * Start rendering into `host`. The picture gets cleaner the longer it runs.
- * Resolves to { stop, blob, dispose }.
- */
-export async function startPhoto(viewer, host, { onProgress, target = 300 } = {}) {
-  const { WebGLPathTracer, FullScreenQuad } = await import("../vendor/pathtracer.js");
-  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  if (!renderer.capabilities.isWebGL2) throw new Error("This browser cannot ray trace.");
-  const width = host.clientWidth, height = host.clientHeight;
-  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
-  renderer.setSize(width, height);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = viewer.view === "walk" ? 1.3 : 1.05;
-  // Hidden until the whole frame has been traced once, so half-finished tiles never show.
-  renderer.domElement.style.opacity = "0";
-  host.appendChild(renderer.domElement);
+/** Give back the graphics memory of everything the tracer made, but not what it shares with the 3D view. */
+function release(root, keep) {
+  const seen = new Set(keep), queue = [root];
+  while (queue.length) {
+    const o = queue.pop();
+    if (!o || typeof o !== "object" || seen.has(o) || ArrayBuffer.isView(o) || o instanceof Node || o.isWebGLRenderer) continue;
+    seen.add(o);
+    if (o.isWebGLRenderTarget || o.isTexture || o.isBufferGeometry || o.isShaderMaterial) {
+      try { o.dispose(); } catch { /* some parts are only made when needed */ }
+    }
+    queue.push(...(o instanceof Map || o instanceof Set ? o.values() : Object.values(o)));
+  }
+}
 
+/**
+ * Start tracing what the 3D view shows, in the same canvas. The picture gets cleaner the longer it runs.
+ * `onLost` is called if the device runs out of graphics memory. Resolves to { blob, dispose }.
+ */
+export async function startPhoto(viewer, { onProgress, onLost, target = 300 } = {}) {
+  const { renderer } = viewer;
+  if (!renderer.capabilities.isWebGL2) throw new Error("This browser cannot ray trace.");
+  const inside = viewer.view === "walk";
+  await viewer.refresh();
+  const [{ WebGLPathTracer, FullScreenQuad }] = await Promise.all([loadTracer(), inside ? loadGroup("view") : null]);
+  if (viewer.broken || viewer.renderer !== renderer || viewer.photo) throw new Error("The 3D view is not ready.");
+
+  viewer.jump();
+  viewer.render();
+  const exposure = renderer.toneMappingExposure;
+  const { width, height } = viewer.size;
   const camera = new THREE.PerspectiveCamera(viewer.camera.fov, width / height, 0.05, 100);
   camera.position.copy(viewer.position);
   camera.lookAt(viewer.target);
   camera.updateMatrixWorld();
-
   const scene = photoScene(viewer);
-  viewer.invalidate();
 
-  const tracer = new WebGLPathTracer(renderer);
-  const coarse = window.matchMedia?.("(pointer: coarse)").matches;
-  tracer.tiles.set(coarse ? 4 : 3, coarse ? 4 : 3);
-  tracer.bounces = 5;
-  tracer.filterGlossyFactor = 0.5;
-  tracer.renderDelay = 0;
-  tracer.fadeDuration = 0;
-  tracer.minSamples = 1;
-  tracer.rasterizeScene = false;
-  tracer.textureSize.set(512, 512);
-
-  const cleaner = createCleaner(renderer, scene, camera, FullScreenQuad);
-  // Clean once per finished pass, not once per tile.
-  let shown = 0;
-  tracer.renderToCanvasCallback = (traced) => {
-    const passes = Math.floor(tracer.samples);
-    if (passes <= shown) return;
-    shown = passes;
-    cleaner.draw(traced.texture, passes);
-  };
-  tracer.setScene(scene, camera);
-
-  let frame = 0, stopped = false;
-  const loop = () => {
-    if (stopped) return;
-    tracer.renderSample();
-    const done = Math.floor(tracer.samples);
-    if (done >= 1) renderer.domElement.style.opacity = "1";
-    onProgress?.(done, target);
-    if (done < target) frame = requestAnimationFrame(loop);
-  };
-  frame = requestAnimationFrame(loop);
-
+  let frame = 0, stopped = false, tracer = null, cleaner = null;
   const stop = () => {
     stopped = true;
     cancelAnimationFrame(frame);
   };
-  return {
-    stop,
-    blob: () => new Promise((resolve) => renderer.domElement.toBlob(resolve, "image/jpeg", 0.93)),
-    dispose() {
+  // While this is set the live view doesn't draw, so its last picture stays up until the first traced one is done.
+  const photo = (viewer.photo = {
+    lost() {
       stop();
-      // The tracer's own dispose() assumes parts this version doesn't create, so the context is dropped instead.
-      cleaner.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
+      viewer.photo = null;
+      onLost?.();
     },
+  });
+  const dispose = () => {
+    stop();
+    if (viewer.photo !== photo) return;
+    viewer.photo = null;
+    const shared = new Set([scene.background]);
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      shared.add(o.material).add(o.geometry);
+      for (const value of Object.values(o.material)) if (value?.isTexture) shared.add(value);
+    });
+    renderer.setRenderTarget(null);
+    cleaner?.dispose();
+    release(tracer, new Set([...shared, scene, camera]));
+    for (const o of scene.children) if (o.geometry?.attributes.tangent) o.geometry.dispose();
+    scene.environment.dispose();
+    renderer.toneMappingExposure = exposure;
+    viewer.resize();
+    viewer.invalidate();
+  };
+
+  try {
+    renderer.toneMappingExposure = inside ? 1.3 : 1.05;
+    tracer = new WebGLPathTracer(renderer);
+    const tiles = lean ? 4 : 3;
+    tracer.tiles.set(tiles, tiles);
+    tracer.renderScale = Math.min(1, 1.5 / viewer.size.ratio);
+    tracer.bounces = 5;
+    tracer.filterGlossyFactor = 0.5;
+    tracer.renderDelay = 0;
+    tracer.fadeDuration = 0;
+    tracer.minSamples = 1;
+    tracer.rasterizeScene = false;
+    tracer.textureSize.set(lean ? 256 : 512, lean ? 256 : 512);
+
+    cleaner = createCleaner(renderer, scene, camera, FullScreenQuad);
+    // Clean once per finished pass, not once per tile.
+    let shown = 0;
+    tracer.renderToCanvasCallback = (traced) => {
+      const passes = Math.floor(tracer.samples);
+      if (passes <= shown) return;
+      shown = passes;
+      cleaner.draw(traced.texture, passes);
+    };
+    tracer.setScene(scene, camera);
+
+    const loop = () => {
+      if (stopped) return;
+      tracer.renderSample();
+      const done = Math.floor(tracer.samples);
+      onProgress?.(done, target);
+      if (done < target) frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+
+  return {
+    dispose,
+    /** Draws the picture once more, because a canvas may be read only right after it was drawn on. */
+    blob: () => new Promise((resolve) => {
+      cleaner.draw(tracer.target.texture, Math.floor(tracer.samples));
+      renderer.domElement.toBlob(resolve, "image/jpeg", 0.93);
+    }),
   };
 }

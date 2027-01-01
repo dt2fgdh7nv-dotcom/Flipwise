@@ -1,4 +1,6 @@
 // Makes web/assets/: photographed materials, furniture models and the view outside the windows.
+// Output is grouped by what a home shows together, so that a phone fetches a few files and only the ones it needs:
+// <group>.json holds the shapes, <group>.jpg all their pictures on one sheet.
 // Everything comes from Poly Haven (polyhaven.com) and is CC0: free for any use, no credit required.
 // Downloads are kept in .cache/assets. Behind a proxy, set NODE_USE_ENV_PROXY=1. Run: npm run build:assets
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -21,35 +23,35 @@ const SURFACES = [
   { name: "cement", id: "concrete_floor_worn_001", size: 1024, metres: 3 },
 ];
 
-/** Furniture. `tris` is the triangle budget; `tint` lists the parts that follow the user's colours. */
+/** Furniture by group. `tris` is the triangle budget; `tint` lists the parts that follow the user's colours. */
 const MODELS = [
   // After renovation, by finish level
-  { name: "armchair-mid", id: "modern_arm_chair_01", tris: 6000, tint: { 0: "wood", 1: "fabric" } },
-  { name: "armchair-premium", id: "mid_century_lounge_chair", tris: 6200 },
-  { name: "coffee-mid", id: "modern_coffee_table_01", tris: 2600, tint: { 0: "wood" }, where: "saturated" },
-  { name: "coffee-premium", id: "coffee_table_round_01", tris: 3200 },
-  { name: "tv-premium", id: "modern_wooden_cabinet", tris: 9000, map: 1024 },
-  { name: "nightstand-mid", id: "side_table_01", tris: 2000, tint: { 0: "wood" } },
-  { name: "shelf-mid", id: "drawer_cabinet", tris: 7000, map: 1024, tint: { 0: "wood" }, where: "saturated" },
-  { name: "chair-premium", id: "dining_chair_02", tris: 4200 },
-  { name: "plant", id: "potted_plant_02", tris: 20000 },
-  { name: "succulent", id: "potted_plant_04", tris: 4200, map: 256 },
-  { name: "vase-a", id: "ceramic_vase_01", tris: 1400, map: 256, tint: { 0: "ceramic" } },
-  { name: "vase-b", id: "ceramic_vase_02", tris: 1400, map: 256, tint: { 0: "ceramic" } },
-  { name: "vase-c", id: "ceramic_vase_04", tris: 1400, map: 256, tint: { 0: "ceramic" } },
-  { name: "bowl", id: "wooden_bowl_01", tris: 2200, map: 256 },
-  { name: "desk-lamp", id: "desk_lamp_arm_01", tris: 5000, map: 256 },
-  { name: "basket", id: "wicker_basket_01", tris: 9000 },
+  { name: "armchair-mid", group: "mid", id: "modern_arm_chair_01", tris: 6000, tint: { 0: "wood", 1: "fabric" } },
+  { name: "armchair-premium", group: "premium", id: "mid_century_lounge_chair", tris: 6200 },
+  { name: "coffee-mid", group: "mid", id: "modern_coffee_table_01", tris: 2600, tint: { 0: "wood" }, where: "saturated" },
+  { name: "coffee-premium", group: "premium", id: "coffee_table_round_01", tris: 3200 },
+  { name: "tv-premium", group: "premium", id: "modern_wooden_cabinet", tris: 9000, map: 1024 },
+  { name: "nightstand-mid", group: "mid", id: "side_table_01", tris: 2000, tint: { 0: "wood" } },
+  { name: "shelf-mid", group: "mid", id: "drawer_cabinet", tris: 7000, map: 1024, tint: { 0: "wood" }, where: "saturated" },
+  { name: "chair-premium", group: "premium", id: "dining_chair_02", tris: 4200 },
+  { name: "plant", group: "decor", id: "potted_plant_02", tris: 20000 },
+  { name: "succulent", group: "decor", id: "potted_plant_04", tris: 4200, map: 256 },
+  { name: "vase-a", group: "decor", id: "ceramic_vase_01", tris: 1400, map: 256, tint: { 0: "ceramic" } },
+  { name: "vase-b", group: "decor", id: "ceramic_vase_02", tris: 1400, map: 256, tint: { 0: "ceramic" } },
+  { name: "vase-c", group: "decor", id: "ceramic_vase_04", tris: 1400, map: 256, tint: { 0: "ceramic" } },
+  { name: "bowl", group: "decor", id: "wooden_bowl_01", tris: 2200, map: 256 },
+  { name: "desk-lamp", group: "decor", id: "desk_lamp_arm_01", tris: 5000, map: 256 },
+  { name: "basket", group: "decor", id: "wicker_basket_01", tris: 9000 },
   // Before renovation
-  { name: "old-sofa", id: "sofa_03", tris: 7000, skip: [1], map: 1024 },
-  { name: "old-armchair", id: "GreenChair_01", tris: 4000 },
-  { name: "old-tv", id: "television_02", tris: 2300 },
-  { name: "old-coffee", id: "small_wooden_table_01", tris: 2600 },
-  { name: "old-nightstand", id: "painted_wooden_nightstand", tris: 500 },
-  { name: "old-dresser", id: "painted_wooden_cabinet", tris: 2200 },
-  { name: "old-table", id: "round_wooden_table_02", tris: 3000 },
-  { name: "old-chair", id: "painted_wooden_chair_01", tris: 800 },
-  { name: "old-stove", id: "electric_stove", tris: 9000, plain: { 1: { color: "#0b0c0d", rough: 0.08 } } },
+  { name: "old-sofa", group: "today", id: "sofa_03", tris: 7000, skip: [1], map: 1024 },
+  { name: "old-armchair", group: "today", id: "GreenChair_01", tris: 4000 },
+  { name: "old-tv", group: "today", id: "television_02", tris: 2300 },
+  { name: "old-coffee", group: "today", id: "small_wooden_table_01", tris: 2600 },
+  { name: "old-nightstand", group: "today", id: "painted_wooden_nightstand", tris: 500 },
+  { name: "old-dresser", group: "today", id: "painted_wooden_cabinet", tris: 2200 },
+  { name: "old-table", group: "today", id: "round_wooden_table_02", tris: 3000 },
+  { name: "old-chair", group: "today", id: "painted_wooden_chair_01", tris: 800 },
+  { name: "old-stove", group: "today", id: "electric_stove", tris: 9000, plain: { 1: { color: "#0b0c0d", rough: 0.08 } } },
 ];
 const VIEW = "buikslotermeerplein", REFLECTIONS = "lebombo";
 
@@ -72,6 +74,36 @@ async function save(name, bytes) {
   return name;
 }
 
+/** Square pictures of 256, 512 or 1024 pixels laid out on one sheet. `add` returns where a picture ended up. */
+function sheet() {
+  const WIDTH = 2048, pictures = [];
+  return {
+    add(image, size) {
+      const spot = [0, 0, size];
+      pictures.push({ image, size, spot });
+      return spot;
+    },
+    async save(name) {
+      // Largest first, each into the first free corner of a grid of 256-pixel cells.
+      const cells = WIDTH / 256, rows = [];
+      const free = (x, y, n) => { for (let j = y; j < y + n; j++) for (let i = x; i < x + n; i++) if (rows[j]?.[i]) return false; return true; };
+      const layers = [];
+      for (const { image, size, spot } of pictures.sort((a, b) => b.size - a.size)) {
+        const n = size / 256;
+        search: for (let y = 0; ; y++) for (let x = 0; x + n <= cells; x++) {
+          if (!free(x, y, n)) continue;
+          for (let j = y; j < y + n; j++) for (let i = x; i < x + n; i++) (rows[j] ??= [])[i] = true;
+          [spot[0], spot[1]] = [x * 256, y * 256];
+          break search;
+        }
+        layers.push({ input: await image.resize(size, size).removeAlpha().png().toBuffer(), left: spot[0], top: spot[1] });
+      }
+      const all = sharp({ create: { width: WIDTH, height: rows.length * 256, channels: 3, background: "#808080" } }).composite(layers);
+      await save(`${name}.jpg`, await jpeg(sharp(await all.png().toBuffer()), 82));
+    },
+  };
+}
+
 /** Divide out the average colour: what is left is grain and weave around mid grey. */
 async function neutral(bytes, size, grey) {
   // Strongly coloured cloth has almost no blue or red to measure, so there only the lightness counts.
@@ -83,11 +115,9 @@ async function neutral(bytes, size, grey) {
   return sharp(data, { raw: info });
 }
 
-async function surface({ name, id, size, metres, normal, grey }) {
+async function surface({ name, id, size, metres, normal, grey }, pictures) {
   const photo = (kind) => download(`Textures/jpg/1k/${id}/${id}_${kind}_1k.jpg`);
-  await save(`${name}.jpg`, await jpeg(await neutral(await photo("diff"), size, grey), 84));
-  if (normal) await save(`${name}-n.jpg`, await jpeg(sharp(await photo("nor_gl")).resize(size, size), 84));
-  return [name, { metres, normal: !!normal }];
+  return [name, { metres, map: pictures.add(await neutral(await photo("diff"), size, grey), size), normal: normal && pictures.add(sharp(await photo("nor_gl")), size) }];
 }
 
 const SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3 };
@@ -107,12 +137,12 @@ const matrix = ({ translation: t = [0, 0, 0], rotation: [x, y, z, w] = [0, 0, 0,
   return { point: (v) => turn(v, s).map((c, i) => c + t[i]), direction: (v) => turn(v, s.map((k) => 1 / k)) };
 };
 
-async function model({ name, id, tris, map = 512, tint = {}, where, skip = [], plain = {} }) {
+async function model({ name, id, tris, map = 512, tint = {}, where, skip = [], plain = {} }, pictures) {
   const gltf = JSON.parse(await download(`Models/gltf/1k/${id}/${id}_1k.gltf`));
   const bins = await Promise.all(gltf.buffers.map((b) => download(`Models/gltf/1k/${id}/${path.basename(b.uri)}`)));
-  const image = async (ref, size, suffix, quality) => {
+  const image = async (ref, size) => {
     const file = path.basename(gltf.images[gltf.textures[ref.index].source].uri).replace(/\.png$/, ".jpg");
-    return save(`${name}${suffix}.jpg`, await jpeg(sharp(await download(`Models/jpg/1k/${id}/${file}`)).resize(size, size), quality));
+    return pictures.add(sharp(await download(`Models/jpg/1k/${id}/${file}`)), size);
   };
 
   // Collect every part, in the model's own coordinates, by material.
@@ -169,10 +199,10 @@ async function model({ name, id, tris, map = 512, tint = {}, where, skip = [], p
     const look = { vertices, indices: index.length, uv: [...uvMin, ...uvMax].map((c) => Math.round(c * 1e5) / 1e5) };
     if (plain[material]) Object.assign(look, plain[material]);
     else {
-      const m = gltf.materials[material], suffix = byMaterial.size > 1 ? `-${material}` : "";
-      look.map = await image(m.pbrMetallicRoughness.baseColorTexture, map, suffix, 80);
-      if (m.normalTexture) look.normal = await image(m.normalTexture, map, `${suffix}-n`, 78);
-      if (m.pbrMetallicRoughness.metallicRoughnessTexture) look.arm = await image(m.pbrMetallicRoughness.metallicRoughnessTexture, 256, `${suffix}-r`, 78);
+      const m = gltf.materials[material];
+      look.map = await image(m.pbrMetallicRoughness.baseColorTexture, map);
+      if (m.normalTexture) look.normal = await image(m.normalTexture, map);
+      if (m.pbrMetallicRoughness.metallicRoughnessTexture) look.arm = await image(m.pbrMetallicRoughness.metallicRoughnessTexture, 256);
       if (tint[material]) Object.assign(look, { tint: tint[material] }, where && { where });
     }
     parts.push(look);
@@ -241,9 +271,17 @@ await MeshoptSimplifier.ready;
 MeshoptSimplifier.useExperimentalFeatures = true;
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
-const surfaces = {}, models = {};
-for (const s of SURFACES) { const [name, info] = await surface(s); surfaces[name] = info; }
-for (const m of MODELS) { const [name, info] = await model(m); models[name] = info; }
+const json = (name, value) => save(`${name}.json`, Buffer.from(JSON.stringify(value)));
+
+const surfaces = {}, photos = sheet();
+for (const s of SURFACES) { const [name, info] = await surface(s, photos); surfaces[name] = info; }
+await photos.save("surfaces");
+await json("surfaces", { surfaces, reflections: await reflections() });
+for (const group of new Set(MODELS.map((m) => m.group))) {
+  const models = {}, pictures = sheet();
+  for (const m of MODELS) if (m.group === group) { const [name, info] = await model(m, pictures); models[name] = info; }
+  await pictures.save(group);
+  await json(group, { models });
+}
 await view();
-await save("assets.json", Buffer.from(JSON.stringify({ surfaces, reflections: await reflections(), models })));
 console.log(`web/assets  ${(total / 1024 / 1024).toFixed(1)} MB`);

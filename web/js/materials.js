@@ -117,9 +117,12 @@ export const APPLIANCES = {
   hood: { name: "Cooker hood", fi: "Liesikupu", room: "kitchen", options: [KEEP, opt("basic", "Basic white", [100, 200]), opt("chimney", "Steel chimney", [250, 500]), opt("angled", "Black glass, angled", [350, 700])] },
   dishwasher: { name: "Dishwasher", fi: "Astianpesukone", room: "kitchen", options: [KEEP, opt("slim", "Slim 45 cm", [350, 500]), opt("full", "Integrated 60 cm", [500, 800]), opt("quiet", "Quiet premium 60 cm", [900, 1400])] },
   microwave: { name: "Microwave", fi: "Mikroaaltouuni", room: "kitchen", options: [KEEP, opt("counter", "Countertop", [100, 200]), opt("builtin", "Built-in", [350, 600])] },
-  washer: { name: "Washing machine", fi: "Pyykinpesukone", room: "bathroom", options: [KEEP, opt("w7", "7 kg front loader", [400, 600]), opt("w9", "9 kg front loader", [650, 900]), opt("combo", "Washer-dryer", [800, 1200])] },
-  dryer: { name: "Tumble dryer", fi: "Kuivausrumpu", room: "bathroom", options: [KEEP, opt("heatpump", "Heat-pump dryer", [600, 900])] },
+  washer: { name: "Washing machine", fi: "Pyykinpesukone", room: "laundry", options: [KEEP, opt("w7", "7 kg front loader", [400, 600]), opt("w9", "9 kg front loader", [650, 900]), opt("combo", "Washer-dryer", [800, 1200])] },
+  dryer: { name: "Tumble dryer", fi: "Kuivausrumpu", room: "laundry", options: [KEEP, opt("heatpump", "Heat-pump dryer", [600, 900])] },
 };
+
+/** Kitchen appliances stand in a kitchen; the laundry machines in the one room the plan gives them to. */
+export const standsIn = (appliance, room) => (appliance.room === "laundry" ? !!room.laundry : appliance.room === room.type);
 
 export const applianceCode = (slot, id) => `appliance.${slot}.${id}`;
 
@@ -142,14 +145,14 @@ export const PARTS = {
   wall: { label: "Wall colour", table: PAINTS, packages: ["paint"], custom: true },
   accent: { label: "Feature wall", table: PAINTS, packages: ["paint"], custom: true, optional: true },
   door: { label: "Door", table: DOORS, packages: ["door"] },
-  fronts: { label: "Cabinet fronts", table: CABINETS, packages: ["kitchen", "refresh"] },
+  fronts: { label: "Cabinet fronts", table: CABINETS, packages: ["kitchen", "refresh", "utility"] },
   handles: { label: "Handles", table: HANDLES, packages: ["kitchen", "refresh"] },
-  counter: { label: "Worktop", table: COUNTERS, packages: ["kitchen", "refresh"] },
+  counter: { label: "Worktop", table: COUNTERS, packages: ["kitchen", "refresh", "utility"] },
   splash: { label: "Splashback", table: SPLASHBACKS, packages: ["kitchen"] },
-  wetWall: { label: "Wall tiles", table: WET_WALLS, packages: ["bathroom"] },
-  wetFloor: { label: "Floor tiles", table: WET_FLOORS, packages: ["bathroom"] },
-  vanity: { label: "Basin cabinet", table: VANITIES, packages: ["bathroom", "fixtures"] },
-  fittings: { label: "Taps and fittings", table: FITTINGS, packages: ["bathroom", "fixtures"] },
+  wetWall: { label: "Wall tiles", table: WET_WALLS, packages: ["bathroom", "wc", "utility"] },
+  wetFloor: { label: "Floor tiles", table: WET_FLOORS, packages: ["bathroom", "wc", "utility"] },
+  vanity: { label: "Basin cabinet", table: VANITIES, packages: ["bathroom", "wc", "fixtures"] },
+  fittings: { label: "Taps and fittings", table: FITTINGS, packages: ["bathroom", "wc", "fixtures"] },
   saunaWood: { label: "Sauna wood", table: SAUNA_WOODS, packages: ["sauna"] },
   deck: { label: "Balcony floor", table: DECKS, packages: ["balcony"] },
   fabric: { label: "Furniture fabric", table: FABRICS, packages: [] },
@@ -162,6 +165,12 @@ export const ROOM_PARTS = {
   hall: ["floor", "wall", "wood"],
   kitchen: ["fronts", "handles", "counter", "splash", "floor", "wall"],
   bathroom: ["wetWall", "wetFloor", "vanity", "fittings", "door"],
+  wc: ["wetWall", "wetFloor", "vanity", "fittings", "door"],
+  utility: ["fronts", "counter", "wetWall", "wetFloor", "door"],
+  dining: ["floor", "wall", "accent", "fabric", "wood"],
+  study: ["floor", "wall", "accent", "door", "fabric", "wood"],
+  closet: ["floor", "wall", "door", "wood"],
+  storage: ["floor", "wall", "door", "wood"],
   sauna: ["saunaWood"],
   balcony: ["deck"],
 };

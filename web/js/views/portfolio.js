@@ -63,7 +63,7 @@ export function PortfolioView() {
     </div>`;
 }
 
-const EMPTY = { name: "", district: "", city: "Helsinki", type: "apartment", ownership: "share", area: "", layout: "2h+k", buildYear: "", condition: "fair", price: "", debtShare: "", hoitovastike: "", asIs: "", balcony: false };
+const EMPTY = { name: "", district: "", city: "Helsinki", type: "apartment", ownership: "share", area: "", layout: "2h+k", buildYear: "", condition: "fair", price: "", debtShare: "", hoitovastike: "", asIs: "", balcony: false, wc: false, utility: false, closet: false };
 
 function NewPropertyForm({ onDone }) {
   const [f, setF] = useState(EMPTY);
@@ -77,7 +77,9 @@ function NewPropertyForm({ onDone }) {
     if (!(area >= 15 && area <= 300)) return setError("Enter a size between 15 and 300 m².");
     if (!(price >= 10000)) return setError("Enter the asking price in euros.");
     if (!(buildYear >= 1800 && buildYear <= 2030)) return setError("Enter the build year.");
-    const project = newProject({ ...f, area, price, buildYear, debtShare: n(f.debtShare) || 0, hoitovastike: n(f.hoitovastike) || Math.round(area * 5), asIs: n(f.asIs) || 0 });
+    const extras = [["utility", "khh"], ["wc", "wc"], ["closet", "vh"]].filter(([key]) => f[key]).map(([, code]) => `+${code}`).join("");
+    const layout = f.layout.replace(/(\+s)?$/, (sauna) => extras + sauna);
+    const project = newProject({ ...f, layout, area, price, buildYear, debtShare: n(f.debtShare) || 0, hoitovastike: n(f.hoitovastike) || Math.round(area * 5), asIs: n(f.asIs) || 0 });
     setState((s) => ({ projects: [...s.projects, project] }));
     onDone(project.id);
   }
@@ -103,7 +105,10 @@ function NewPropertyForm({ onDone }) {
         ${input("hoitovastike", "Hoitovastike, €/mo", { inputmode: "numeric", placeholder: "about 5 €/m²" })}
         ${input("asIs", "Market value as it is, €", { inputmode: "numeric", placeholder: "optional" })}
       </div>
-      <label class="check" for="new-balcony"><input id="new-balcony" type="checkbox" checked=${f.balcony} onChange=${set("balcony")} /> Has a balcony</label>
+      <fieldset class="extras"><legend>Also has</legend>
+        ${[["wc", "Separate WC"], ["utility", "Utility room (khh)"], ["closet", "Walk-in closet (vh)"], ["balcony", "Balcony"]].map(([key, label]) => html`<label class="check" for=${`new-${key}`}><input id=${`new-${key}`} type="checkbox" checked=${f[key]} onChange=${set(key)} /> ${label}</label>`)}
+      </fieldset>
+      <p class="muted small">Any other layout: create it first, then open Edit layout to add, split, draw and move rooms.</p>
       ${error ? html`<p class="error" role="alert">${error}</p>` : null}
       <button type="submit" class="primary">Create and open in 3D</button>
     </form>`;

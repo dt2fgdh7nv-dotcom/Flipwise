@@ -1,19 +1,20 @@
 // Client report as a PDF. jsPDF loads only when someone asks for a download.
 import { CERTS } from "./catalog.js";
 import { RATES } from "./engine.js";
+import { attempt } from "./retry.js";
 import { DISCLAIMER, eur, pct, num, day } from "./ui.js";
 
 const JSPDF = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
 
 function loadJsPdf() {
   if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
-  return new Promise((resolve, reject) => {
+  return attempt(() => new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = JSPDF;
     script.onload = () => resolve(window.jspdf.jsPDF);
-    script.onerror = () => reject(new Error("Could not load the PDF library"));
+    script.onerror = () => (script.remove(), reject(new Error("Could not load the PDF library")));
     document.head.appendChild(script);
-  });
+  }));
 }
 
 export async function buildReport({ project, a, pictures, note = "Renovation prices: provisional estimates" }) {

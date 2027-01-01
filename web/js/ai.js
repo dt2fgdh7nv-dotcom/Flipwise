@@ -1,6 +1,7 @@
 // What the assistant is told, and what it may change. FlipWise calculates; Claude advises.
 import { PACKAGES, RATES, STATUSES, maintenanceName, maxOffer, packagesFor, payoff, setPackage } from "./engine.js";
-import { STYLES } from "./scene.js";
+import { STYLES } from "./styles.js";
+import { areaOf } from "./layout.js";
 import { APPLIANCES, PARTS, ROOM_PARTS, applianceFor, finish } from "./materials.js";
 import { NOW_YEAR, getState, setState, updateDeal, updateProject, model, currentProject } from "./store.js";
 
@@ -24,7 +25,7 @@ export function context() {
       maxOfferForTargetReturn: maxOffer(project, a.base, getState().targetRoi), targetReturnPct: R(getState().targetRoi * 100), taxProfile: project.deal.taxProfile,
     },
     taxRatesPct: Object.fromEntries(Object.entries(RATES).map(([k, r]) => [k, r.value])),
-    rooms: plan.rooms.map((r) => ({ id: r.id, name: r.name, m2: +(r.w * r.d).toFixed(1), packages: packagesFor(r), selected: project.scope[r.id] || {}, pickedMaterials: project.finishes?.[r.id] })),
+    rooms: plan.rooms.map((r) => ({ id: r.id, name: r.name, m2: +areaOf(r).toFixed(1), packages: packagesFor(r), selected: project.scope[r.id] || {}, pickedMaterials: project.finishes?.[r.id] })),
     appliances: Object.fromEntries(Object.keys(APPLIANCES).map((slot) => [slot, applianceFor(project, slot, plan.rooms.map((r) => project.scope[r.id]?.kitchen).find(Boolean) || null)])),
     renovationOptionsInclVat: payoff(project, plan, getState().prices, NOW_YEAR).map((r) => ({ room: r.roomId, package: r.pkg, selected: r.active, tier: r.tier, cost: R(r.cost), valueAdded: R(r.value), net: R(r.net) })),
     plannedHousingCompanyWorks: (project.pts || []).map((m) => `${maintenanceName(m.kind)} ${m.year}, about ${R(m.perM2 * project.area)} EUR share`),
@@ -150,7 +151,7 @@ Give at most 7 picks, the most important first, using only room and package ids 
 
 export const photoPrompt = (room) => `This is a photo taken in a Finnish home that may be renovated and resold.${room ? ` The user says it shows the ${room}.` : ""}
 Available renovation packages: ${Object.entries(PACKAGES).map(([id, p]) => `${id} (${p.name}; ${p.rooms.join("/")})`).join(", ")}.
-Reply with only JSON: {"roomType": "living"|"bedroom"|"kitchen"|"bathroom"|"sauna"|"hall"|"balcony"|"other", "summary": "one or two sentences", "issues": ["visible condition problems"], "dated": ["dated elements"], "picks": [{"package": "package id", "why": "one short sentence"}], "confidence": "low"|"medium"|"high"}
+Reply with only JSON: {"roomType": "living"|"bedroom"|"kitchen"|"dining"|"study"|"bathroom"|"wc"|"utility"|"sauna"|"hall"|"closet"|"storage"|"balcony"|"other", "summary": "one or two sentences", "issues": ["visible condition problems"], "dated": ["dated elements"], "picks": [{"package": "package id", "why": "one short sentence"}], "confidence": "low"|"medium"|"high"}
 Only report what is visible. If the photo is not of a room, set roomType to "other" and leave picks empty.`;
 
 export const marketPrompt = () => {

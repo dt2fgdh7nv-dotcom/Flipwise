@@ -1,8 +1,9 @@
 // Materials and geometry building blocks for the 3D model.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
 import { blob, edgeShade } from "./textures.js";
+import { materialCache } from "./gpu.js";
 
-const materials = new Map();
+const materials = materialCache();
 
 export function mat(color, { map = null, rough = 0.8, metal = 0, opacity = 1, emissive = null, bump = 1, env = 1, side = THREE.FrontSide } = {}) {
   const key = `${color}|${map?.uuid}|${rough}|${metal}|${opacity}|${emissive}|${bump}|${env}|${side}`;
@@ -119,7 +120,7 @@ export const ring = (parent, r, thickness, x, y, z, material, options = {}) => {
 
 export const plane = (parent, w, d, x, y, z, material, options = {}) => add(parent, new THREE.PlaneGeometry(w, d), material, x, y, z, options);
 
-const flat = new Map();
+const flat = materialCache();
 function shadowMaterial(map, opacity) {
   const key = `${map.uuid}|${opacity}`;
   if (!flat.has(key)) flat.set(key, new THREE.MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
@@ -156,28 +157,46 @@ export function bake(group) {
   group.traverse((o) => {
     if (!o.isMesh) return;
     const key = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}`;
-    if (!buckets.has(key)) buckets.set(key, { mesh: o, parts: [] });
-    const geometry = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    geometry.applyMatrix4(o.matrixWorld);
-    buckets.get(key).parts.push(geometry);
-    o.geometry.dispose();
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(o);
   });
-  const out = new THREE.Group();
-  for (const { mesh, parts } of buckets.values()) {
-    const merged = new THREE.BufferGeometry();
-    for (const [name, size] of [["position", 3], ["normal", 3], ["uv", 2]]) {
-      const array = new Float32Array(parts.reduce((sum, p) => sum + p.attributes.position.count * size, 0));
-      let offset = 0;
-      for (const p of parts) {
-        array.set(p.attributes[name].array, offset);
-        offset += p.attributes.position.count * size;
+  const out = new THREE.Group(), turn = new THREE.Matrix3();
+  for (const meshes of buckets.values()) {
+    const points = meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0);
+    const corners = meshes.reduce((n, m) => n + (m.geometry.index || m.geometry.attributes.position).count, 0);
+    const position = new Float32Array(points * 3), normal = new Float32Array(points * 3), uv = new Float32Array(points * 2);
+    const index = new (points > 65535 ? Uint32Array : Uint16Array)(corners);
+    let first = 0, next = 0;
+    for (const { geometry, matrixWorld, userData } of meshes) {
+      const { position: p, normal: n, uv: t } = geometry.attributes, e = matrixWorld.elements;
+      const k = turn.getNormalMatrix(matrixWorld).elements;
+      for (let i = 0; i < p.count; i++) {
+        const j = i * 3, to = (first + i) * 3;
+        const x = p.array[j], y = p.array[j + 1], z = p.array[j + 2], a = n.array[j], b = n.array[j + 1], c = n.array[j + 2];
+        position[to] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        position[to + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        position[to + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const u = k[0] * a + k[3] * b + k[6] * c, v = k[1] * a + k[4] * b + k[7] * c, w = k[2] * a + k[5] * b + k[8] * c;
+        const length = Math.sqrt(u * u + v * v + w * w) || 1;
+        normal[to] = u / length;
+        normal[to + 1] = v / length;
+        normal[to + 2] = w / length;
       }
-      merged.setAttribute(name, new THREE.BufferAttribute(array, size));
+      uv.set(t.array, first * 2);
+      const from = geometry.index?.array, count = from ? from.length : p.count;
+      for (let i = 0; i < count; i++) index[next + i] = first + (from ? from[i] : i);
+      first += p.count;
+      next += count;
+      if (!userData.shared) geometry.dispose();
     }
-    parts.forEach((p) => p.dispose());
-    const result = new THREE.Mesh(merged, mesh.material);
-    result.castShadow = mesh.castShadow;
-    result.receiveShadow = mesh.receiveShadow;
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute("position", new THREE.BufferAttribute(position, 3));
+    merged.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+    merged.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    merged.setIndex(new THREE.BufferAttribute(index, 1));
+    const result = new THREE.Mesh(merged, meshes[0].material);
+    result.castShadow = meshes[0].castShadow;
+    result.receiveShadow = meshes[0].receiveShadow;
     out.add(result);
   }
   return out;

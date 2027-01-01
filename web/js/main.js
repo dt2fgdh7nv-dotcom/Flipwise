@@ -1,5 +1,5 @@
 // App shell and navigation.
-import { render, useEffect, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
+import { Component, render, useEffect, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
 import { getState, setState, useStore, currentProject } from "./store.js";
 import { html } from "./ui.js";
 import { StudioView } from "./views/studio.js";
@@ -40,6 +40,26 @@ function useInstall() {
   return () => install.request().then((result) => result === "installed" && setInstall(null), console.warn);
 }
 
+/** If a page breaks, say so and offer a way on instead of leaving an empty screen. */
+class Safe extends Component {
+  constructor() {
+    super();
+    this.state = { broken: false };
+  }
+  componentDidCatch(error) {
+    console.error(error);
+    this.setState({ broken: true });
+  }
+  render({ children }, { broken }) {
+    if (!broken) return children;
+    return html`<div class="page trouble" role="alert">
+      <h1>This page stopped working</h1>
+      <p class="muted">Your projects and changes are saved in this browser.</p>
+      <div class="row"><button type="button" class="primary" onClick=${() => location.reload()}>Reload</button><button type="button" onClick=${() => this.setState({ broken: false })}>Try without reloading</button></div>
+    </div>`;
+  }
+}
+
 function App() {
   const s = useStore();
   const [route, setRoute] = useState(routeFromHash());
@@ -72,7 +92,7 @@ function App() {
         <button type="button" class="primary" aria-expanded=${s.assistant} onClick=${() => setState({ assistant: !getState().assistant })}>Ask AI</button>
       </div>
     </header>
-    <main class=${s.assistant ? "with-assistant" : ""}><${View} key=${route === "report" ? `report-${project.id}` : route} /></main>
+    <main class=${s.assistant ? "with-assistant" : ""}><${Safe} key=${route === "report" ? `report-${project.id}` : route}><${View} /></${Safe}></main>
     ${s.assistant ? html`<${Assistant} />` : null}`;
 }
 
@@ -81,6 +101,7 @@ const start = (saved) => {
   if (saved?.ui) setState(saved.ui);
   const root = document.getElementById("app");
   root.textContent = "";
+  window.__flipwiseStarted = true;
   render(html`<${App} />`, root);
 };
 window.claude?.hot?.snapshot?.(() => {

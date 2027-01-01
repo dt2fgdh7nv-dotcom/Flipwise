@@ -2,13 +2,15 @@
 import { useEffect, useRef, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
 import { CERTS, ITEMS, TIERS, TIER_LABEL } from "../catalog.js";
 import { maxOffer, packagesFor, packageValue, packageLines, setPackage, unitPrice, PACKAGES, RATES } from "../engine.js";
-import { Studio3D, STYLES } from "../scene.js";
+import { STYLES } from "../styles.js";
+import { load3D } from "../load3d.js";
+import { areaOf } from "../layout.js";
 import { NOW_YEAR, model, setState, updateProject, useStore, currentProject, go } from "../store.js";
 import { furnitureFor } from "../arrange.js";
 import { LayoutEditor } from "./editor.js";
 import { PhotoOverlay } from "./photo.js";
 import { Appliances, FinishLevel, Finishes } from "./finishes.js";
-import { html, eur, signed, pct, num, Segmented, Stat, Disclaimer, useDetail } from "../ui.js";
+import { html, eur, signed, pct, num, Segmented, Stat, Disclaimer, MiniPlan } from "../ui.js";
 
 const withVat = (n) => n * (1 + RATES.vat.value / 100);
 
@@ -18,50 +20,63 @@ export function StudioView() {
   const { plan, today, a } = model(project);
   const editing = s.view === "edit";
   const host = useRef(null);
-  const viewer = useRef(null);
   const labels = useRef({});
+  const [viewer, setViewer] = useState(null);
+  const [{ state, built }, setStatus] = useState({ state: "loading", built: false });
+  const [attempts, setAttempts] = useState(0);
   const [split, setSplit] = useState(0.5);
-  const [failed, setFailed] = useState(false);
   const [photo, setPhoto] = useState(false);
-  const detail = useDetail();
 
   useEffect(() => {
-    try {
-      viewer.current = new Studio3D(host.current, {
-        onMoveItem: (roomId, itemId, to) => {
-          const p = currentProject();
-          const here = model(p).plan.rooms.find((r) => r.id === roomId);
-          const list = furnitureFor(p, here).map((i) => (i.id === itemId ? { ...i, ...to } : i));
-          updateProject(p.id, { furniture: { ...p.furniture, [roomId]: list } });
-        },
-        onSelect: (room) => setState({ room }),
-        onFrame: (points) => {
-          const seen = new Set();
-          for (const p of points) {
-            const el = labels.current[p.id];
-            if (!el) continue;
-            seen.add(p.id);
-            el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
-          }
-          for (const [id, el] of Object.entries(labels.current)) if (el) el.hidden = !seen.has(id);
-        },
-      });
-      window.__studio = viewer.current;
-    } catch (error) {
-      console.error(error);
-      setFailed(true);
-    }
-    return () => viewer.current?.dispose();
-  }, []);
+    let here = true, shown = null;
+    const handlers = {
+      onStatus: (now) => here && setStatus(now),
+      onMoveItem: (roomId, itemId, to) => {
+        const p = currentProject();
+        const there = model(p).plan.rooms.find((r) => r.id === roomId);
+        const list = furnitureFor(p, there).map((i) => (i.id === itemId ? { ...i, ...to } : i));
+        updateProject(p.id, { furniture: { ...p.furniture, [roomId]: list } });
+      },
+      onSelect: (room) => setState({ room }),
+      onFrame: (points) => {
+        const seen = new Set();
+        for (const p of points) {
+          const el = labels.current[p.id];
+          if (!el) continue;
+          seen.add(p.id);
+          el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
+        }
+        for (const [id, el] of Object.entries(labels.current)) if (el) el.hidden = !seen.has(id);
+      },
+    };
+    setStatus({ state: "loading", built: false });
+    load3D().then(({ studio }) => {
+      if (!here) return;
+      try {
+        shown = studio();
+      } catch (error) {
+        console.warn(error);
+        return setStatus({ state: "unsupported", built: false });
+      }
+      shown.attach(host.current, handlers);
+      setViewer(shown);
+    }, (error) => {
+      console.warn(error);
+      if (here) setStatus({ state: "failed", built: false });
+    });
+    return () => {
+      here = false;
+      shown?.detach();
+    };
+  }, [attempts]);
 
   // The 3D model isn't rebuilt while the floor plan editor covers it.
-  useEffect(() => { if (!editing) viewer.current?.setModel(plan, project, today); }, [editing, plan, project.scope, project.style, project.finishes, project.appliances, project.furniture, detail]);
-  useEffect(() => { if (!editing) viewer.current?.setSelected(s.room); }, [editing, s.room, plan]);
-  useEffect(() => { if (!editing) viewer.current?.setView(s.view, s.room); }, [editing, s.view, s.room, plan]);
-  useEffect(() => viewer.current?.setMode(s.mode), [s.mode]);
-  useEffect(() => viewer.current?.setSplit(split), [split]);
+  useEffect(() => { if (!editing) viewer?.show({ plan, project, today, mode: s.mode, view: s.view, room: s.room }); },
+    [viewer, editing, plan, project.scope, project.style, project.finishes, project.appliances, project.furniture, s.mode, s.view, s.room]);
+  useEffect(() => viewer?.setSplit(split), [viewer, split]);
   // A photo shows one moment. Anything that changes the picture goes back to the live view.
   useEffect(() => setPhoto(false), [project, s.view, s.room]);
+  const failed = ["failed", "unsupported", "stopped"].includes(state);
 
   const dragDivider = (e) => {
     const stage = e.currentTarget.parentElement.getBoundingClientRect();
@@ -81,11 +96,17 @@ export function StudioView() {
   return html`
     <div class="studio">
       <section class="stage-column" aria-label="3D model">
-        <div class=${`stage ${editing ? "editing" : ""}`}>
+        <div class=${`stage ${editing ? "editing" : ""} ${photo ? "photographing" : ""}`}>
           <div class="canvas-host" ref=${host}></div>
           ${editing ? html`<${LayoutEditor} project=${project} />` : null}
-          ${failed ? html`<p class="stage-message">The 3D model needs WebGL, which this browser has switched off. Costs and money views still work.</p>` : null}
-          <div class="room-labels">
+          ${built || editing ? null : html`<div class="stage-plan" aria-hidden="true"><${MiniPlan} project=${project} /></div>`}
+          ${failed ? html`<div class="stage-message" role="alert">
+            <p>${state === "unsupported" ? "The 3D model needs WebGL, which this browser has switched off. Costs and money views still work."
+              : state === "failed" ? "The 3D part didn't download. Check the connection and try again. Costs and money views still work."
+              : "This device ran out of graphics memory several times, so the 3D model is paused. Closing other apps or tabs helps."}</p>
+            ${state === "unsupported" ? null : html`<button type="button" id="retry-3d" class="primary" onClick=${() => (state === "failed" ? setAttempts((n) => n + 1) : viewer.restart(true))}>${state === "failed" ? "Try again" : "Start 3D again"}</button>`}
+          </div>` : null}
+          <div class="room-labels" hidden=${!built || failed}>
             ${plan.rooms.map((r) => {
               const cost = a.est.groups.filter((g) => g.roomId === r.id).reduce((sum, g) => sum + g.total, 0);
               return html`<button type="button" key=${project.id + r.id} class=${`room-label ${s.room === r.id ? "on" : ""}`} ref=${(el) => (labels.current[r.id] = el)} onClick=${() => setState({ room: r.id })}>
@@ -93,17 +114,17 @@ export function StudioView() {
               </button>`;
             })}
           </div>
-          ${s.mode === "compare" && !failed ? html`
+          ${s.mode === "compare" && built && !failed ? html`
             <div class="divider" style=${`left:${split * 100}%`} onPointerDown=${dragDivider} role="slider" aria-label="Before and after divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(split * 100)} tabindex="0"
               onKeyDown=${(e) => { if (e.key === "ArrowLeft") setSplit((v) => Math.max(0.03, v - 0.05)); if (e.key === "ArrowRight") setSplit((v) => Math.min(0.97, v + 0.05)); }}>
               <span class="tag left">Today</span><span class="knob">⇔</span><span class="tag right">After</span>
             </div>` : null}
-          ${photo && !editing ? html`<${PhotoOverlay} viewer=${viewer} name=${project.id} onClose=${() => setPhoto(false)} />` : null}
+          ${photo && !editing ? html`<${PhotoOverlay} name=${project.id} onClose=${() => setPhoto(false)} />` : null}
           <div class="stage-tools top-left">
             <${Segmented} id="view" label="Camera" value=${s.view} onChange=${(view) => setState({ view, room: view === "walk" && !s.room ? "kitchen" : s.room })}
               options=${[["dollhouse", "3D"], ["plan", "Plan"], ["walk", "Walk in"], ["edit", "Edit layout"]]} />
           </div>
-          ${editing || failed ? null : html`<div class="stage-tools photo-tool">
+          ${editing || failed || !built ? null : html`<div class="stage-tools photo-tool">
             <button type="button" id="take-photo" onClick=${() => { if (s.mode === "compare") setState({ mode: "after" }); setPhoto(true); }}>Photo</button>
           </div>`}
           ${editing ? null : html`<div class="stage-tools top-right">
@@ -113,7 +134,7 @@ export function StudioView() {
               ${Object.entries(STYLES).map(([key, st]) => html`<option value=${key}>${st.label}</option>`)}
             </select>
           </div>
-          <p class="stage-hint" role="status">${detail === false ? "Loading real materials and furniture…" : s.view === "walk" ? "Drag to look around. Pick a room below to move." : s.view === "plan" ? "Click a room to edit it. Drag furniture to move it." : "Drag to rotate, scroll to zoom. Drag furniture to move it."}</p>`}
+          <p class="stage-hint" role="status">${state === "loading" ? (built ? "Loading more materials and furniture…" : "Loading the 3D model…") : state === "restarting" ? "Restarting the 3D model…" : state === "simple" ? "Showing simple materials: the photographed ones didn't download." : s.view === "walk" ? "Drag to look around. Pick a room below to move." : s.view === "plan" ? "Click a room to edit it. Drag furniture to move it." : "Drag to rotate, scroll to zoom. Drag furniture to move it."}</p>`}
           ${s.view === "walk" ? html`<div class="walk-rooms">${plan.rooms.filter((r) => !r.outdoor).map((r) => html`<button type="button" class=${s.room === r.id ? "on" : ""} onClick=${() => setState({ room: r.id })}>${r.name}</button>`)}</div>` : null}
         </div>
         <div class="kpis">
@@ -146,7 +167,7 @@ function RoomEditor({ project, plan, room }) {
   const set = (pkg, tier) => updateProject(project.id, { scope: setPackage(project.scope, room.id, pkg, tier) });
   return html`
     <div class="room-editor">
-      <h2>${room.name} <span>${num(room.w * room.d)} m²</span></h2>
+      <h2>${room.name} <span>${num(areaOf(room))} m²</span></h2>
       <${Finishes} project=${project} plan=${plan} room=${room} />
       <${Appliances} project=${project} room=${room} />
       <h3>Work in this room</h3>

@@ -17,7 +17,7 @@ function demo(p, packages, tier) {
   return { ...p, demo: true, scope: scopeFor(p, packages, tier), style: p.style || "nordic" };
 }
 
-export const DEFAULT_PACKAGES = ["floor", "paint", "lights", "kitchen", "bathroom", "door"].filter((p) => PACKAGES[p]);
+export const DEFAULT_PACKAGES = ["floor", "paint", "lights", "kitchen", "bathroom", "wc", "utility", "door"].filter((p) => PACKAGES[p]);
 
 export function demoProjects() {
   return [

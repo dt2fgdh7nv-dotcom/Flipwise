@@ -179,6 +179,9 @@ function seating(g, c, count) {
   return { sofa, inner };
 }
 
+/** The level the toilet, basin and shower were renewed at, or null if they are the old ones. */
+const plumbingTier = (c) => c.tier("bathroom") || c.tier("wc") || c.tier("fixtures");
+
 const DRAW = {
   sofa(g, c) {
     if (!c.after && place(g, "old-sofa", { w: c.w, d: c.d, h: 0.95, stretch: true })) {
@@ -472,8 +475,8 @@ const DRAW = {
   /* ---------------------------------------------------------- bathroom */
 
   toilet(g, c) {
-    const renewed = c.has("bathroom") || c.has("fixtures");
-    const tier = c.tier("bathroom") || c.tier("fixtures");
+    const renewed = !!plumbingTier(c);
+    const tier = plumbingTier(c);
     const porcelain = mat(renewed ? "#fbfbf8" : "#e6dcb8", { rough: 0.18 });
     const metal = renewed ? mat(c.finish("fittings", tier).color, { metal: 0.9, rough: 0.22 }) : mat("#b3b1a6", { metal: 0.9, rough: 0.45 });
     const s = wallSpace(g, c.d);
@@ -495,8 +498,8 @@ const DRAW = {
   },
 
   basin(g, c) {
-    const renewed = c.has("bathroom") || c.has("fixtures");
-    const tier = renewed ? c.tier("bathroom") || c.tier("fixtures") : null;
+    const renewed = !!plumbingTier(c);
+    const tier = plumbingTier(c);
     const porcelain = mat(renewed ? "#fbfbf8" : "#e6dcb8", { rough: 0.18 });
     const metal = renewed ? mat(c.finish("fittings", tier).color, { metal: 0.9, rough: 0.22 }) : mat("#b3b1a6", { metal: 0.9, rough: 0.45 });
     const s = wallSpace(g, c.d);
@@ -546,9 +549,36 @@ const DRAW = {
     }
   },
 
+  handBasin(g, c) {
+    const tier = plumbingTier(c);
+    const porcelain = mat(tier ? "#fbfbf8" : "#e6dcb8", { rough: 0.18 });
+    const metal = tier ? mat(c.finish("fittings", tier).color, { metal: 0.9, rough: 0.22 }) : mat("#b3b1a6", { metal: 0.9, rough: 0.45 });
+    const s = wallSpace(g, c.d), w = c.w - 0.02, d = c.d;
+    if (tier && tier !== "budget") {
+      const vanity = c.finish("vanity", tier);
+      soft(s, w, 0.42, d - 0.03, 0, 0.58, d / 2, vanity.wood ? surface(veneer(vanity.color, { rows: 5, seed: 8 }), { rough: 0.42 }) : mat(vanity.color, { rough: 0.35 }), 0.01);
+      box(s, 0.012, 0.14, 0.014, w / 2 - 0.05, 0.62, d - 0.008, metal);
+    } else cylinder(s, 0.035, 0.035, 0.16, 0, 0.7, 0.1, metal);
+    soft(s, w + 0.01, 0.09, d, 0, 0.835, d / 2, porcelain, 0.03);
+    soft(s, w * 0.72, 0.006, d * 0.55, 0, 0.881, d * 0.58, mat(tier ? "#d5d9da" : "#c9bd97", { rough: 0.15 }), 0.003);
+    tube(s, [[0, 0.87, 0.045], [0, 0.98, 0.045], [0, 1, 0.08], [0, 0.97, 0.13]], 0.011, metal);
+    const mirror = c.hang(1.9), silver = mat("#dfe6e8", { metal: 1, rough: 0.04, env: 1.3 });
+    if (tier === "premium") {
+      box(mirror, w + 0.05, 0.96, 0.01, 0, 1.52, 0.006, mat("#fff3da", { emissive: "#ffdfa8" }), { cast: false });
+      box(mirror, w, 0.9, 0.02, 0, 1.52, 0.022, silver);
+    } else if (tier === "mid") {
+      cylinder(mirror, w / 2, w / 2, 0.016, 0, 1.45, 0.016, silver, { rx: Math.PI / 2, segments: 40 });
+      ring(mirror, w / 2, 0.01, 0, 1.45, 0.026, metal);
+    } else {
+      box(mirror, 0.34, 0.46, 0.018, 0, 1.45, 0.014, mat(tier ? "#eceae4" : "#8d7a58"));
+      box(mirror, 0.29, 0.41, 0.006, 0, 1.45, 0.028, silver);
+    }
+    shadow(s, w + 0.15, d + 0.15, 0, d / 2, 0.25);
+  },
+
   shower(g, c) {
-    const renewed = c.has("bathroom") || c.has("fixtures");
-    const tier = renewed ? c.tier("bathroom") || c.tier("fixtures") : null;
+    const renewed = !!plumbingTier(c);
+    const tier = plumbingTier(c);
     const size = c.w, half = size / 2;
     const metal = renewed ? mat(c.finish("fittings", tier).color, { metal: 0.9, rough: 0.22 }) : mat("#b3b1a6", { metal: 0.9, rough: 0.45 });
     // Which of the two sides is against a wall: the screen goes on the other one.
@@ -606,6 +636,73 @@ const DRAW = {
     machine(0.01, washer === "w9" || washer === "combo" ? 0.19 : 0.16);
     if (dryer !== "keep") machine(0.87, 0.18);
     shadow(s, 0.75, 0.75, 0, 0.29, 0.55);
+  },
+
+  /* ---------------------------------------------------------- utility room, closet and storage */
+
+  utilityRun(g, c) {
+    const tier = c.tier("utility"), s = wallSpace(g, c.d), { w } = c;
+    const front = tier ? frontMaterial(c.finish("fronts", tier)) : surface(veneer("#8a6a45", { rows: 9, spread: 7, seed: 41, vertical: true }), { rough: 0.6 });
+    const top = tier ? counterMaterial(c.finish("counter", tier)) : mat("#b9b3a2", { rough: 0.5 });
+    const metal = mat(tier ? "#c4c8ca" : "#a5a396", { metal: 0.85, rough: 0.3 }), count = Math.max(1, Math.round(w / 0.55)), one = w / count;
+    box(s, w, 0.08, 0.5, 0, 0.04, 0.26, mat("#2c2f30", { rough: 0.8 }));
+    for (let i = 0; i < count; i++) {
+      const x = -w / 2 + one * (i + 0.5);
+      soft(s, one - 0.006, 0.78, 0.56, x, 0.47, 0.285, front, 0.005);
+      box(s, 0.012, 0.16, 0.014, x + one / 2 - 0.05, 0.74, 0.572, metal);
+    }
+    soft(s, w + 0.01, 0.035, 0.6, 0, 0.88, 0.3, top, 0.006);
+    const sink = -w / 2 + Math.min(0.32, w / 2);
+    soft(s, 0.46, 0.012, 0.4, sink, 0.899, 0.31, metal, 0.004);
+    box(s, 0.38, 0.006, 0.32, sink, 0.905, 0.31, mat("#7f8587", { metal: 0.8, rough: 0.35 }));
+    tube(s, [[sink, 0.9, 0.09], [sink, 1.16, 0.09], [sink, 1.2, 0.17], [sink, 1.14, 0.25]], 0.012, metal);
+    soft(s, 0.3, 0.16, 0.24, w / 2 - 0.24, 0.98, 0.28, c.m.linen, 0.05);
+    const up = c.hang(1.9, false, true);
+    for (let i = 0; i < count; i++) soft(up, one - 0.006, 0.62, 0.32, -w / 2 + one * (i + 0.5), 1.78, 0.165, front, 0.005);
+    shadow(s, w + 0.2, 0.85, 0, 0.3, 0.5);
+  },
+
+  clothesRail(g, c) {
+    const s = wallSpace(g, c.d), { w, d, m } = c, fresh = c.has("fitted") || (c.after && c.level !== "budget" && c.has("floor"));
+    const frame = fresh ? m.wood : surface(veneer(c.after ? "#c9a677" : "#7a5634", { rows: 7, spread: 10, seed: 21 }), { rough: 0.6 });
+    const metal = mat("#8f9698", { metal: 0.85, rough: 0.3 });
+    const bays = Math.max(1, Math.round(w / 0.9)), one = w / bays;
+    for (let i = 0; i <= bays; i++) box(s, 0.022, 2.1, d - 0.02, -w / 2 + 0.011 + (w - 0.022) * (i / bays), 1.05, d / 2, frame);
+    for (const y of [0.06, 1.78, 2.09]) box(s, w, 0.02, d - 0.02, 0, y, d / 2, frame);
+    const cloths = ["#4b5c66", "#d8d2c4", "#8c6a55", "#a9b2ac", "#33383d", "#b9a98f", "#6d7f74"];
+    for (let i = 0; i < bays; i++) {
+      const left = -w / 2 + one * i, middle = left + one / 2;
+      if (i % 2 === 0) {
+        cylinder(s, 0.012, 0.012, one - 0.03, middle, 1.66, d / 2, metal, { rz: Math.PI / 2 });
+        const hangers = Math.floor((one - 0.12) / 0.062);
+        for (let k = 0; k < hangers; k++) {
+          const long = 0.72 + ((k * 7 + i) % 4) * 0.1;
+          soft(s, 0.036, long, Math.min(0.4, d - 0.1), left + 0.08 + k * 0.062, 1.62 - long / 2, d / 2, surface(fabric(cloths[(k * 3 + i) % cloths.length]), { rough: 1 }), 0.016);
+        }
+        for (const y of [0.22, 0.44]) soft(s, one - 0.05, 0.19, d - 0.04, middle, y - 0.03, d / 2, frame, 0.006);
+        for (const y of [0.25, 0.47]) box(s, 0.12, 0.012, 0.014, middle, y, d - 0.014, metal);
+      } else
+        for (let k = 0; k < 5; k++) {
+          const y = 0.42 + k * 0.33;
+          box(s, one - 0.03, 0.018, d - 0.03, middle, y, d / 2, frame);
+          for (let n = 0; n < 2; n++) soft(s, one * 0.38, 0.1 + ((k + n) % 3) * 0.04, d * 0.6, middle + (n - 0.5) * one * 0.44, y + 0.07 + ((k + n) % 3) * 0.02, d / 2, surface(fabric(cloths[(k * 2 + n) % cloths.length]), { rough: 1 }), 0.02);
+        }
+      soft(s, one * 0.6, 0.22, d * 0.7, middle, 1.91, d / 2, mat("#cdbfa4", { rough: 0.9 }), 0.01);
+    }
+    shadow(s, w + 0.2, d + 0.25, 0, d / 2, 0.45);
+  },
+
+  shelving(g, c) {
+    const s = wallSpace(g, c.d), { w, d } = c, fresh = c.has("fitted");
+    const frame = fresh ? c.m.wood : mat(c.after ? "#b9bdbd" : "#8a8c86", { metal: 0.5, rough: 0.5 });
+    for (const x of [-w / 2 + 0.015, w / 2 - 0.015]) for (const z of [0.02, d - 0.02]) box(s, 0.03, 1.95, 0.03, x, 0.975, z, frame);
+    const boxes = ["#cdbfa4", "#9aa5a3", "#e5e1d8", "#7d8a8c", "#b88f63"];
+    for (let k = 0; k < 5; k++) {
+      const y = 0.12 + k * 0.44;
+      box(s, w, 0.022, d, 0, y, d / 2, frame);
+      for (let x = -w / 2 + 0.2, n = 0; x < w / 2 - 0.14; x += 0.33, n++) if ((n + k) % 4 !== 3) soft(s, 0.28, 0.16 + ((n + k) % 3) * 0.06, d - 0.1, x, y + 0.095 + ((n + k) % 3) * 0.03, d / 2, mat(boxes[(n * 2 + k) % 5], { rough: 0.85 }), 0.012);
+    }
+    shadow(s, w + 0.15, d + 0.2, 0, d / 2, 0.45);
   },
 
   kitchenRun: drawKitchen,

@@ -26,6 +26,13 @@ export const ITEMS = {
   "bathroom.floor_heating": item("Electric floor heating", "Lattialämmitys", "m2", [70, 110], [80, 130], [100, 160], 0.6, { cert: "electrical" }),
   "bathroom.ceiling": item("Moisture-proof ceiling", "Märkätilan katto", "m2", [40, 70], [60, 100], [90, 150], 0.7),
 
+  "wc.fixtures": item("WC seat, hand basin & mirror", "WC-istuin, käsienpesuallas, peili", "set", [550, 900], [900, 1500], [1600, 3000], 0.35, { cert: "plumbing" }),
+  "wc.plumbing": item("Floor drain & water pipes, small WC", "Lattiakaivo ja vesijohdot, erillis-WC", "room", [500, 900], [700, 1200], [900, 1500], 0.7, { cert: "plumbing", notice: true }),
+  "utility.cabinets": item("Utility cabinets, worktop & sink", "Kodinhoitohuoneen kalusteet ja allas", "lm", [250, 450], [450, 750], [800, 1400], 0.3),
+  "utility.plumbing": item("Floor drain, sink & machine connections", "Lattiakaivo ja koneliitännät", "room", [800, 1300], [1000, 1600], [1300, 2200], 0.7, { cert: "plumbing", notice: true }),
+  "wet.new_drain": item("New water & drain run for an added wet room", "Uudet vesi- ja viemärilinjat", "room", [1500, 3000], [1800, 3600], [2000, 4200], 0.75, { cert: "plumbing", notice: true }),
+  "storage.fitted": item("Fitted rails, drawers & shelves", "Vaatehuoneen kalusteet", "lm", [150, 280], [300, 520], [600, 1100], 0.3),
+
   "flooring.removal": item("Remove old floor", "Vanhan lattian purku", "m2", [8, 15], [10, 18], [12, 20], 0.95),
   "flooring.laminate": item("Laminate, installed", "Laminaatti", "m2", [28, 40], [38, 55], [55, 75], 0.45),
   "flooring.vinyl": item("Vinyl plank, installed", "Vinyylilankku", "m2", [35, 50], [45, 65], [60, 90], 0.45),

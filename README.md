@@ -10,7 +10,7 @@ renovation cost and value, a money model, a client report and an AI assistant. A
 | Screen | What you can do |
 |---|---|
 | 3D studio | Spin the home, view the floor plan, walk inside, wipe between today and after, switch style, toggle renovations per room |
-| Edit layout | Drag rooms, walls, corners, doors and windows; add or delete rooms; move, turn, add and remove furniture. Moving walls is costed and flagged |
+| Edit layout | Draw the home as it is today and as it will be. Add a separate WC, utility room, closet, study and more; draw rooms by dragging; split them; make them L-shaped; drag rooms, walls, corners, doors and windows; move, turn, add and remove furniture. Moving walls and adding wet rooms is costed and flagged |
 | Materials | Per room: floor, paint, cabinet fronts, handles, worktop, tiles, fittings, fabrics and wood, plus kitchen and laundry appliances |
 | Finish level | Budget, mid and premium side by side, each with its own cost, materials and furniture models in 3D |
 | Photo | Ray-traced picture of the current view with real bounced light; save it as a JPEG |
@@ -32,33 +32,44 @@ updates the postal code figures about once a year and the city index every quart
 |---|---|
 | The claude.ai link | Everything, including the AI assistant (it runs on the viewer's Claude account, so no API key) |
 | **Install as app** (button in the top bar, shown in the Claude desktop app) | The same page in its own window |
-| `dist/FlipWise.html` | One file that opens by double-click and works offline. No AI; everything else works |
+| `dist/FlipWise.html` (made by `npm run build`) | One file that opens by double-click and works offline. No AI; everything else works |
 
 Changes are saved separately in each of these; they do not sync.
 
 ## Development
 
-Plain HTML, CSS and ES modules in `web/`. The web version needs no build step.
+Plain HTML, CSS and ES modules in `web/`. `npm run build` packs them into `dist/web/`, which is what goes on claude.ai:
+a handful of files instead of more than a hundred, so that it loads on a phone. Publish `dist/web/`, not `web/`.
 
 ```bash
 npm install
 npm test             # engine and floor-plan tests
-npm run build:html   # makes dist/FlipWise.html
+npm run build        # makes dist/web/ (for the web) and dist/FlipWise.html (one offline file)
 npm run build:vendor # rebuilds web/vendor/pathtracer.js (only after changing its version)
 npm run fetch:statfin # refreshes official sale prices from Statistics Finland
 npm run build:assets # rebuilds web/assets (materials, furniture models, window view)
-npm run test:ui      # builds, then drives the whole app in Chromium with a stand-in for Claude
-npm run serve        # http://localhost:4173 (needs internet for three.js and preact from the CDN)
+npm run test:ui      # builds, then drives the built app in Chromium, three parts at a time (node tests/ui/phone.mjs runs one)
+npm run serve        # http://localhost:4173, unbuilt (needs internet for three.js and preact from the CDN)
 ```
+
+### Staying light on phones
+
+- One 3D view for the whole app (`three-d.js`, `viewer.js`). Report pictures and Photo use the same one.
+- Textures go to the graphics card as soon as they are made and their canvases are emptied (`gpu.js`). Phones get smaller ones.
+- Pictures and models come in five groups plus the window view; only the groups a home needs are fetched first (`assets.js`).
+- Every download is tried several times (`retry.js`, and the start script in `index.html`). Without the pictures the app
+  draws simpler materials; without the 3D part, costs and money still work and there is a Try again button.
+- If the phone takes the graphics memory back, the view starts again by itself with a lower resolution.
+- `tests/ui/phone.mjs` guards all of this on an emulated phone.
 
 ## Code
 
 ```
 web/js/engine.js    costs, value added, Finnish deal maths, risk flags (pure)
-web/js/layout.js    floor plan from size and layout such as "3h+k+s" (pure)
+web/js/layout.js    floor plan from size and layout such as "3h+k+khh+wc+s", doors and windows (pure)
 web/js/catalog.js   unit prices
 web/js/materials.js materials, colours and appliances
-web/js/edit.js      moving and resizing rooms (pure)
+web/js/edit.js      adding, drawing, splitting, moving and resizing rooms (pure)
 web/js/arrange.js   where furniture goes (pure)
 web/js/live.js      web price and market checks (pure)
 web/js/photo.js     the ray-traced Photo
@@ -66,11 +77,14 @@ web/js/clean.js     removes the grain from it
 web/js/statfin.js   official sale prices near a home (pure; figures in statfin-data.js)
 web/js/assets.js    loads and tints photographed materials and furniture models
 web/js/data.js      demo projects
-web/js/scene.js     3D walls, doors, camera and light
+web/js/viewer.js    the 3D view: camera, light, drawing, recovery
+web/js/three-d.js   the part with three.js in it, loaded after the page (load3d.js)
+web/js/gpu.js       keeps track of textures and materials on the graphics card
+web/js/scene.js     3D walls, floors and doors
 web/js/furniture.js fixtures and furniture per room
 web/js/shapes.js    materials and geometry
 web/js/textures.js  floors, tiles, fabric and other surfaces, made from the photographed materials
-scripts/build-html.mjs  packs everything into one HTML file
+scripts/build.mjs   packs the app for the web and into one HTML file
 web/js/ai.js        what the assistant is told and may change
 web/js/views/       screens
 ```
@@ -81,7 +95,7 @@ This is for showing the idea, not yet a product to sell:
 
 - No accounts or shared database. Changes are saved in the viewer's browser only.
 - Floor plans are generated from size and layout, not measured from real drawings.
-- Renovation prices are provisional estimates. "Value added" per renovation is an assumption in `engine.js`.
+- Renovation prices are provisional estimates, including those for a separate WC, a utility room and a new drain. "Value added" per renovation is an assumption in `engine.js`.
 - Comparable sales are fictional. A real product needs a licensed data source.
 - The Photo button ray traces the 3D model. Kitchens, bathrooms, beds and sofas are still modelled in code; other
   furniture is scanned or hand-modelled. It is slow on weak graphics hardware.

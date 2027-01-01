@@ -1,6 +1,6 @@
 // Pickers for colours, materials and appliances, and the budget / mid / premium switch.
 import { useMemo } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
-import { APPLIANCES, PARTS, ROOM_PARTS, applianceCode, applianceFor, finish, finishId } from "../materials.js";
+import { APPLIANCES, PARTS, ROOM_PARTS, applianceCode, applianceFor, finish, finishId, standsIn } from "../materials.js";
 import { TIERS, TIER_LABEL } from "../catalog.js";
 import { RATES, analyze, atTier, currentTier, packagesFor, setPackage, unitPrice } from "../engine.js";
 import { NOW_YEAR, updateProject, useStore } from "../store.js";
@@ -55,7 +55,7 @@ export function Finishes({ project, plan, room }) {
 export function Appliances({ project, room }) {
   const s = useStore();
   const kitchenTier = room.type === "kitchen" ? project.scope[room.id]?.kitchen || null : null;
-  const slots = Object.entries(APPLIANCES).filter(([, a]) => a.room === room.type);
+  const slots = Object.entries(APPLIANCES).filter(([, a]) => standsIn(a, room));
   if (!slots.length) return null;
   return html`
     <div class="appliances">
