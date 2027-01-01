@@ -81,6 +81,17 @@ await check("studio loads with a 3D model and labels", async () => {
   await page.screenshot({ path: `${OUT}01-studio-compare.png` });
 });
 
+await check("real materials and furniture load", async () => {
+  await page.waitForFunction(() => window.__studio.detailed, null, { timeout: 60000 });
+  await page.waitForFunction(() => !/Loading/.test(document.querySelector(".stage-hint").textContent));
+  const photographed = await page.evaluate(() => {
+    let n = 0;
+    window.__studio.after.group.traverse((o) => { if (o.material?.normalMap && o.material.metalnessMap) n++; });
+    return n;
+  });
+  assert.ok(photographed > 5, `only ${photographed} photographed furniture parts`);
+});
+
 await check("switching a renovation changes cost and profit", async () => {
   await page.locator(".room-tabs button", { hasText: "Kitchen" }).click();
   const before = [await kpi(page, "Renovation").textContent(), await kpi(page, "Profit after tax").textContent()];
@@ -145,6 +156,16 @@ await check("money model: sliders, override, tax profile", async () => {
   await page.locator("#pay-sauna-sauna").count();
   const total = await page.locator(".payoff li").count();
   assert.ok(total > 8);
+});
+
+await check("official sale prices for the postal code", async () => {
+  await page.goto("http://localhost:4199/#money");
+  const box = page.locator("#official");
+  await box.waitFor();
+  assert.match(await box.textContent(), /two-room flats in 00530/);
+  assert.match(await box.textContent(), /Statistics Finland/);
+  await page.locator("#use-official").click();
+  await page.waitForFunction(() => /8 % below/.test(document.querySelector("#official").textContent));
 });
 
 await check("add a property and get its own model", async () => {
@@ -446,6 +467,7 @@ await check("single HTML file works offline: 3D, photo and PDF download", async 
   await filePage.waitForSelector(".room-label", { timeout: 30000 });
   await filePage.waitForTimeout(900);
   await filePage.screenshot({ path: `${OUT}15-file.png` });
+  await filePage.waitForFunction(() => window.__studio.detailed, null, { timeout: 60000 });
   await filePage.locator("#take-photo").click();
   await filePage.getByText(/Developing… [1-9]\d* passes/).waitFor({ timeout: 150000 });
   await filePage.locator("#close-photo").click({ timeout: 60000 });

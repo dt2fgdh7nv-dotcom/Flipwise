@@ -1,11 +1,23 @@
 // Formatting and small shared components.
-import { html, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
+import { html, useEffect, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
+import { assetsReady, loadAssets } from "./assets.js";
 import { afterPlan } from "./layout.js";
 export { html };
 
 const money = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 export const eur = (n) => money.format(Math.round(n) || 0);
 export const signed = (n) => (n > 0 ? "+" : "") + eur(n);
+/** True once the photographed materials and furniture are in; redraws the view that uses it. */
+export function useDetail() {
+  const [detail, setDetail] = useState(assetsReady());
+  useEffect(() => {
+    let here = true;
+    loadAssets().then((ok) => here && setDetail(ok || null));
+    return () => { here = false; };
+  }, []);
+  return detail;
+}
+
 export const pct = (f, digits = 1) => `${(f * 100).toFixed(digits)} %`;
 export const num = (n) => new Intl.NumberFormat("en-IE", { maximumFractionDigits: 1 }).format(n);
 export const day = (d) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d));

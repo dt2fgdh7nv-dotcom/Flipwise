@@ -1,5 +1,7 @@
-// Procedural textures drawn on canvas, so the 3D model needs no image files.
+// Textures for the 3D model: drawn on canvas from photographed wood, cloth and plaster, in any colour and layout.
+// Until the photos have loaded, everything is drawn from scratch.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
+import { assetsReady, patch, photoSurface, relief } from "./assets.js";
 
 const cache = new Map();
 
@@ -20,7 +22,8 @@ function asTexture(c, metres, { color = true } = {}) {
 }
 
 /** Colour texture with an optional bump map (grooves, weave) attached to it. */
-function texture(key, size, metres, draw, bump) {
+function texture(name, size, metres, draw, bump) {
+  const key = `${name}|${assetsReady()}`;
   if (!cache.has(key)) {
     const t = asTexture(canvas(size, draw), metres);
     if (bump) t.userData.bump = asTexture(canvas(size, bump), metres, { color: false });
@@ -102,10 +105,20 @@ export const planks = (base, { spread = 16, rows = 10, worn = false, seed = 7, v
     (g, s) => {
       upright(g, s, vertical);
       const tone = random(seed + 1), lines = random(seed + 2);
+      const photo = patch("oak", base, 1.35), k = photo && ((1.8 / s) * photo.canvas.width) / photo.metres;
       plankLayout(s, rows, seed, (x, y, len, h) => {
-        g.fillStyle = shade(base, (tone() - 0.5) * spread * 2);
-        g.fillRect(x, y, len, h);
-        grain(g, lines, x, y, len, h);
+        const step = (tone() - 0.5) * spread * 2;
+        if (photo) {
+          // Every board is cut from its own place in the photographed sheet.
+          const w = Math.min(photo.canvas.width, len * k), t = Math.min(photo.canvas.height, h * k);
+          g.drawImage(photo.canvas, lines() * (photo.canvas.width - w), lines() * (photo.canvas.height - t), w, t, x, y, len, h);
+          g.fillStyle = step > 0 ? `rgba(255,244,225,${step / 190})` : `rgba(30,15,5,${-step / 130})`;
+          g.fillRect(x, y, len, h);
+        } else {
+          g.fillStyle = shade(base, step);
+          g.fillRect(x, y, len, h);
+          grain(g, lines, x, y, len, h);
+        }
         g.fillStyle = "rgba(0,0,0,0.28)";
         g.fillRect(x, y, 2, h);
         g.fillRect(x, y, len, 1.5);
@@ -133,9 +146,20 @@ export const planks = (base, { spread = 16, rows = 10, worn = false, seed = 7, v
     },
   );
 
+/** One continuous sheet of wood: cabinet fronts, worktops and furniture. */
+export function veneer(base, { vertical = false, ...boards } = {}) {
+  const found = patch("oak", base, 1.35);
+  if (!found) return planks(base, { vertical, ...boards });
+  return texture(`veneer:${base}:${vertical}`, 1024, found.metres, (g, s) => {
+    upright(g, s, vertical);
+    g.drawImage(found.canvas, 0, 0, s, s);
+  });
+}
+
 export const herringbone = (base) => {
   const draw = (colour) => (g, s) => {
     const r = random(11);
+    const photo = colour && patch("oak", base, 1.35);
     const len = s / 4, w = s / 16;
     g.fillStyle = colour ? base : "#fff";
     g.fillRect(0, 0, s, s);
@@ -151,7 +175,18 @@ export const herringbone = (base) => {
         g.lineTo(x0 + col, y0 + dir * col + step);
         g.lineTo(x0, y0 + step);
         g.closePath();
-        if (colour) {
+        if (photo) {
+          g.save();
+          g.clip();
+          g.translate(x0, y0);
+          g.rotate((dir * Math.PI) / 4);
+          const k = 1.6, w0 = len * 1.3 * k, h0 = w * 3 * k;
+          g.drawImage(photo.canvas, r() * (1024 - w0), r() * (1024 - h0), w0, h0, -len * 0.2, -w, len * 1.3, w * 3);
+          const step = r() - 0.5;
+          g.fillStyle = step > 0 ? `rgba(255,244,225,${step * 0.3})` : `rgba(30,15,5,${-step * 0.45})`;
+          g.fillRect(-len, -len, len * 3, len * 3);
+          g.restore();
+        } else if (colour) {
           g.fillStyle = shade(base, (r() - 0.5) * 42);
           g.fill();
         }
@@ -159,7 +194,7 @@ export const herringbone = (base) => {
         g.lineWidth = 2;
         g.stroke();
       }
-    if (colour) noise(g, s, r, 5000, 0.08);
+    if (colour && !photo) noise(g, s, r, 5000, 0.08);
   };
   return texture(`herring:${base}`, 1024, 1.6, draw(true), draw(false));
 };
@@ -200,6 +235,7 @@ export const wallpaper = (base, stripe) =>
   });
 
 export const plaster = (base) =>
+  photoSurface("plaster", base, { strength: 0.6 }) ||
   texture(`plaster:${base}`, 512, 1.4, (g, s) => {
     const r = random(13);
     g.fillStyle = base;
@@ -207,7 +243,12 @@ export const plaster = (base) =>
     noise(g, s, r, 12000, 0.035);
   });
 
-export const fabric = (base, { metres = 0.4, contrast = 0.16 } = {}) => {
+/** Poured cement: soft clouds and fine trowel marks. */
+export const cement = (base) => photoSurface("cement", base, { strength: 0.8 }) || stone(base);
+
+export const fabric = (base, { metres = 0.4, contrast = 0.16, cloth = "linen" } = {}) => {
+  const photo = photoSurface(cloth, base, { scale: 1.3 });
+  if (photo) return photo;
   const weave = (colour) => (g, s) => {
     const r = random(17);
     g.fillStyle = colour ? base : "#888";
@@ -224,22 +265,46 @@ export const fabric = (base, { metres = 0.4, contrast = 0.16 } = {}) => {
 };
 
 export const stone = (base, { veins = false } = {}) =>
-  texture(`stone:${base}:${veins}`, 512, 1.2, (g, s) => {
+  texture(`stone:${base}:${veins}`, veins ? 1024 : 512, veins ? 2.2 : 1.2, (g, s) => {
     const r = random(19);
     g.fillStyle = base;
     g.fillRect(0, 0, s, s);
     noise(g, s, r, 9000, 0.14);
-    if (veins)
-      for (let i = 0; i < 9; i++) {
-        g.strokeStyle = `rgba(110,105,100,${0.12 + r() * 0.2})`;
-        g.lineWidth = 0.6 + r() * 2.5;
-        let x = r() * s, y = 0;
-        g.beginPath();
-        g.moveTo(x, y);
-        while (y < s) g.lineTo((x += (r() - 0.5) * 60), (y += 20 + r() * 30));
-        g.stroke();
-      }
+    if (veins) marbleVeins(g, s, r);
   });
+
+/** Marble: long diagonal veins, broken up by turbulence, with finer ones branching off. */
+function marbleVeins(g, s, r) {
+  // Value noise on a grid that wraps around, so that the slab repeats without a seam.
+  const layer = (n) => {
+    const grid = Array.from({ length: n * n }, () => r() * 2 - 1);
+    return (u, v) => {
+      const x = u * n, y = v * n, x0 = Math.floor(x), y0 = Math.floor(y);
+      const a = x - x0, b = y - y0, p = a * a * (3 - 2 * a), q = b * b * (3 - 2 * b);
+      const at = (i, j) => grid[(((j % n) + n) % n) * n + (((i % n) + n) % n)];
+      return (at(x0, y0) * (1 - p) + at(x0 + 1, y0) * p) * (1 - q) + (at(x0, y0 + 1) * (1 - p) + at(x0 + 1, y0 + 1) * p) * q;
+    };
+  };
+  const stack = (from, count) => {
+    const layers = Array.from({ length: count }, (_, i) => layer(from * 2 ** i));
+    return (u, v) => layers.reduce((sum, f, i) => sum + f(u, v) / 2 ** i, 0);
+  };
+  const bend = stack(3, 5), twist = stack(4, 5), where = stack(2, 2), cloud = stack(3, 4);
+  const line = (phase) => Math.abs(Math.sin(phase * Math.PI));
+  const pixels = g.getImageData(0, 0, s, s), d = pixels.data;
+  for (let y = 0; y < s; y++)
+    for (let x = 0; x < s; x++) {
+      const u = x / s, v = y / s;
+      const b = bend(u, v), t = twist(u, v), w = Math.max(0, Math.min(1, 0.45 + where(u, v) * 0.9));
+      const main = line(u + 2 * v + b * 0.42), fine = line(3 * u + 4 * v + t * 0.9 + b * 0.5);
+      const ink = Math.min(0.55, w * (0.34 * Math.exp(-main * 26) + 0.16 * Math.exp(-main * 4.5)) + (1 - w * 0.6) * 0.1 * Math.exp(-fine * 20) + Math.max(0, cloud(u, v)) * 0.05);
+      const i = (y * s + x) * 4;
+      d[i] += (116 - d[i]) * ink;
+      d[i + 1] += (113 - d[i + 1]) * ink;
+      d[i + 2] += (110 - d[i + 2]) * ink;
+    }
+  g.putImageData(pixels, 0, 0);
+}
 
 export const tiles = (base, grout, { n = 6, metres = 0.9, jitter = 8, mottled = false } = {}) => {
   const grid = (g, s, colour, width) => {
@@ -267,7 +332,17 @@ export const tiles = (base, grout, { n = 6, metres = 0.9, jitter = 8, mottled = 
           g.fillStyle = shade(base, (r() - 0.5) * jitter * 2);
           g.fillRect(i * t, j * t, t, t);
         }
-      if (mottled)
+      const clouds = mottled && patch("cement", "#808080");
+      if (clouds) {
+        // Each tile shows its own piece of photographed stone.
+        g.globalCompositeOperation = "overlay";
+        for (let i = 0; i < n; i++)
+          for (let j = 0; j < n; j++) {
+            const w = Math.min(1000, (metres / n / 1.6) * 1024);
+            g.drawImage(clouds.canvas, r() * (1024 - w), r() * (1024 - w), w, w, i * t, j * t, t, t);
+          }
+        g.globalCompositeOperation = "source-over";
+      } else if (mottled)
         for (let i = 0; i < 700; i++) {
           g.fillStyle = r() > 0.5 ? "rgba(255,255,255,0.022)" : "rgba(0,0,0,0.018)";
           g.beginPath();
@@ -285,7 +360,13 @@ export const tiles = (base, grout, { n = 6, metres = 0.9, jitter = 8, mottled = 
   );
 };
 
-export const rug = (kind, base, accent) =>
+export const rug = (kind, base, accent) => {
+  const t = drawnRug(kind, base, accent);
+  t.userData.normal ??= relief("teddy", [5, 3.4]);
+  return t;
+};
+
+const drawnRug = (kind, base, accent) =>
   texture(`rug:${kind}:${base}:${accent}`, 512, null, (g, s) => {
     const r = random(23);
     g.fillStyle = base;

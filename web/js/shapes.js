@@ -14,6 +14,7 @@ export function mat(color, { map = null, rough = 0.8, metal = 0, opacity = 1, em
         map,
         bumpMap: map?.userData.bump || null,
         bumpScale: bump,
+        normalMap: map?.userData.normal || null,
         roughness: rough,
         metalness: metal,
         envMapIntensity: env,

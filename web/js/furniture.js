@@ -2,7 +2,8 @@
 // so it can be placed and turned anywhere. What it looks like follows the materials and level picked.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
 import { mat, surface, box, soft, cylinder, ball, lathe, tube, ring, plane, contact, cloth } from "./shapes.js";
-import { planks, fabric, stone, tiles, rug, art, terrazzo } from "./textures.js";
+import { planks, veneer, fabric, stone, tiles, rug, art, terrazzo } from "./textures.js";
+import { place } from "./assets.js";
 import { applianceFor, finish } from "./materials.js";
 
 const TAU = Math.PI * 2;
@@ -23,7 +24,11 @@ function legs(g, xs, zs, height, radius, material) {
   for (const x of xs) for (const z of zs) cylinder(g, radius, radius * 0.7, height, x, height / 2, z, material, { segments: 10 });
 }
 
+const hex = (material) => `#${material.color.getHexString()}`;
+
 function greenery(g, x, z, scale, pot) {
+  shadow(g, 0.6 * scale, 0.6 * scale, x, z, 0.5);
+  if (place(g, "plant", { x, z, turn: 0.6, h: Math.min(1.15, 1.05 * scale) })) return;
   lathe(g, [[0, 0], [0.11, 0], [0.16, 0.3], [0.145, 0.31], [0.13, 0.27], [0, 0.27]], x, 0, z, pot, { scale: [scale, scale, scale] });
   const greens = [mat("#3f6a47", { rough: 0.6 }), mat("#557f52", { rough: 0.6 }), mat("#315a3d", { rough: 0.6 })];
   for (let i = 0; i < 44; i++) {
@@ -31,21 +36,25 @@ function greenery(g, x, z, scale, pot) {
     const leaf = ball(g, 0.085, x + Math.cos(a) * r * scale, h * scale, z + Math.sin(a) * r * scale, greens[i % 3], { scale: [scale, scale * 0.16, scale * 0.55] });
     leaf.rotation.set(Math.sin(a) * 0.5, -a, 0.35);
   }
-  shadow(g, 0.6 * scale, 0.6 * scale, x, z, 0.5);
 }
 
 function books(g, x, y, z, turn = 0.2) {
   ["#8a4a3c", "#d9cdb4", "#37566a"].forEach((c, i) => box(g, 0.22 - i * 0.015, 0.028, 0.16, x, y + 0.014 + i * 0.029, z, mat(c, { rough: 0.7 }), { ry: turn - i * 0.15 }));
 }
 
-const vase = (g, x, y, z, material) => lathe(g, [[0, 0], [0.04, 0], [0.065, 0.07], [0.035, 0.17], [0.028, 0.2], [0.038, 0.22]], x, y, z, material);
+const VASES = [["vase-a", 0.3], ["vase-b", 0.22], ["vase-c", 0.27]];
+const vase = (g, x, y, z, material, kind = 0) =>
+  place(g, VASES[kind][0], { x, y, z, h: VASES[kind][1], turn: kind, colours: { ceramic: hex(material) } }) || lathe(g, [[0, 0], [0.04, 0], [0.065, 0.07], [0.035, 0.17], [0.028, 0.2], [0.038, 0.22]], x, y, z, material);
 
 function fruitBowl(g, x, y, z) {
-  lathe(g, [[0, 0], [0.07, 0], [0.14, 0.07], [0.13, 0.075], [0.06, 0.02], [0, 0.02]], x, y, z, mat("#e8e2d4", { rough: 0.3 }));
+  if (!place(g, "bowl", { x, y, z, w: 0.32 }))
+    lathe(g, [[0, 0], [0.07, 0], [0.14, 0.07], [0.13, 0.075], [0.06, 0.02], [0, 0.02]], x, y, z, mat("#e8e2d4", { rough: 0.3 }));
   ["#d9822b", "#c93f30", "#8fae3e", "#d9822b", "#e0b13a"].forEach((c, i) => ball(g, 0.042, x + Math.cos(i * 1.4) * 0.055, y + 0.065 + (i > 3 ? 0.05 : 0), z + Math.sin(i * 1.4) * 0.055, mat(c, { rough: 0.5 })));
 }
 
-function chair(g, x, z, turn, seatMat, legMat) {
+function chair(g, x, z, turn, seatMat, legMat, { after = true, level = null } = {}) {
+  if (!after && place(g, "old-chair", { x, z, turn, h: 0.92 })) return;
+  if (level === "premium" && place(g, "chair-premium", { x, z, turn, h: 0.95 })) return;
   const c = new THREE.Group();
   c.position.set(x, 0, z);
   c.rotation.y = turn;
@@ -79,11 +88,11 @@ function picture(c, height, width, seed) {
 
 /* ------------------------------------------------------------ materials */
 
-const frontMaterial = (f) => (f.wood ? surface(planks(f.color, { rows: 9, spread: 7, seed: 41, vertical: true }), { rough: 0.42 }) : mat(f.color, { rough: 0.34 }));
+const frontMaterial = (f) => (f.wood ? surface(veneer(f.color, { rows: 9, spread: 7, seed: 41, vertical: true }), { rough: 0.42 }) : mat(f.color, { rough: 0.34 }));
 
 function counterMaterial(f) {
   if (f.stone) return surface(stone(f.color, { veins: f.veins }), { rough: 0.18 });
-  if (f.wood) return surface(planks(f.color, { rows: 6, spread: 9, seed: 12 }), { rough: 0.38 });
+  if (f.wood) return surface(veneer(f.color, { rows: 6, spread: 9, seed: 12 }), { rough: 0.38 });
   return mat(f.color, { rough: 0.4 });
 }
 
@@ -102,16 +111,17 @@ export function furnishings(c) {
   const cloth_ = (colour, options) => surface(fabric(colour, options), { rough: 0.95 });
   const lit = c.has("lights");
   return {
-    wood: surface(planks(woodColour, { rows: 7, spread: 10, seed: 21 }), { rough: after ? 0.42 : 0.6 }),
-    upholstery: cloth_(fabricColour, { metres: 0.3, contrast: 0.2 }),
+    colours: after ? { wood: woodColour, fabric: fabricColour } : {},
+    wood: surface(veneer(woodColour, { rows: 7, spread: 10, seed: 21 }), { rough: after ? 0.42 : 0.6 }),
+    upholstery: cloth_(fabricColour, { metres: 0.3, contrast: 0.2, cloth: c.level === "premium" ? "teddy" : c.level === "budget" ? "linen" : "wool" }),
     cushionA: cloth_(after ? s.cushion[0] : "#a2823f"),
-    cushionB: cloth_(after ? s.cushion[1] : "#6d5a48"),
-    headboard: cloth_(fabricColour),
+    cushionB: cloth_(after ? s.cushion[1] : "#6d5a48", { cloth: "wool" }),
+    headboard: cloth_(fabricColour, { cloth: "wool" }),
     linen: cloth_(after ? "#f4f2ec" : "#d8cdb2", { metres: 0.25, contrast: 0.07 }),
     duvet: surface(fabric(after ? s.cushion[0] : "#9d6551", { metres: 0.3, contrast: 0.12 }), { rough: 0.95, side: THREE.DoubleSide }),
     curtain: surface(fabric(after ? "#ded9cc" : "#86664a", { metres: 0.3, contrast: 0.14 }), { rough: 1, side: THREE.DoubleSide }),
     rug: after ? rug("woven", "#d8d1c0", "#b3aa96") : rug("persian", "#7a2f2a", "#27384a"),
-    joinery: after ? mat(s.joinery, { rough: 0.45 }) : surface(planks("#6f4829", { rows: 12, spread: 6, seed: 51, vertical: true }), { rough: 0.6 }),
+    joinery: after ? mat(s.joinery, { rough: 0.45 }) : surface(veneer("#6f4829", { rows: 12, spread: 6, seed: 51, vertical: true }), { rough: 0.6 }),
     metal: mat(after ? s.metal : "#8d8b82", { metal: 0.8, rough: 0.36 }),
     frame: mat(after ? s.frame : "#5b3c22", { rough: 0.5 }),
     ceramic: mat(after ? "#ece6da" : "#9c7b55", { rough: 0.22 }),
@@ -128,6 +138,33 @@ export function furnishings(c) {
 function seating(g, c, count) {
   const { m, w, d } = c;
   const sofa = wallSpace(g, d);
+  if (c.level === "budget") {
+    // Light two-tone sofa on tall wooden legs, with slim arms.
+    soft(sofa, w, 0.12, 0.84, 0, 0.3, 0.47, m.upholstery, 0.03);
+    legs(sofa, [-w / 2 + 0.07, w / 2 - 0.07], [0.12, 0.82], 0.25, 0.022, m.wood);
+    soft(sofa, w - 0.1, 0.42, 0.13, 0, 0.58, 0.1, m.upholstery, 0.05);
+    for (const e of [-1, 1]) soft(sofa, 0.08, 0.3, 0.82, e * (w / 2 - 0.04), 0.47, 0.47, m.upholstery, 0.035);
+    const inner = w - 0.17;
+    for (let i = 0; i < count; i++) {
+      const x = -inner / 2 + (inner / count) * (i + 0.5);
+      soft(sofa, inner / count - 0.012, 0.11, 0.68, x, 0.415, 0.53, m.upholstery, 0.04);
+      soft(sofa, inner / count - 0.03, 0.36, 0.12, x, 0.64, 0.24, m.upholstery, 0.05, { rx: -0.16 });
+    }
+    shadow(sofa, w + 0.3, 1.2, 0, 0.48, 0.55);
+    return { sofa, inner };
+  }
+  if (c.level === "premium") {
+    // Low, deep and wide-armed, standing on a recessed plinth.
+    soft(sofa, w - 0.12, 0.07, 0.82, 0, 0.035, 0.49, m.metal, 0.005);
+    soft(sofa, w, 0.24, 0.94, 0, 0.19, 0.48, m.upholstery, 0.07);
+    soft(sofa, w, 0.42, 0.24, 0, 0.47, 0.14, m.upholstery, 0.11);
+    for (const e of [-1, 1]) soft(sofa, 0.24, 0.36, 0.94, e * (w / 2 - 0.12), 0.36, 0.48, m.upholstery, 0.11);
+    const inner = w - 0.48, seats = Math.max(1, count - 1);
+    for (let i = 0; i < seats; i++) soft(sofa, inner / seats - 0.008, 0.18, 0.72, -inner / 2 + (inner / seats) * (i + 0.5), 0.38, 0.58, m.upholstery, 0.075);
+    for (let i = 0; i < count; i++) soft(sofa, inner / count - 0.01, 0.4, 0.2, -inner / 2 + (inner / count) * (i + 0.5), 0.6, 0.33, m.upholstery, 0.095, { rx: -0.2 });
+    shadow(sofa, w + 0.35, 1.3, 0, 0.5, 0.75);
+    return { sofa, inner };
+  }
   soft(sofa, w, 0.2, 0.9, 0, 0.25, 0.49, m.upholstery, 0.05);
   legs(sofa, [-w / 2 + 0.08, w / 2 - 0.08], [0.12, 0.86], 0.15, 0.025, m.wood);
   soft(sofa, w, 0.44, 0.2, 0, 0.55, 0.14, m.upholstery, 0.08);
@@ -144,6 +181,10 @@ function seating(g, c, count) {
 
 const DRAW = {
   sofa(g, c) {
+    if (!c.after && place(g, "old-sofa", { w: c.w, d: c.d, h: 0.95, stretch: true })) {
+      shadow(g, c.w + 0.3, 1.25, 0, 0, 0.7);
+      return picture(c, 1.52, Math.min(0.8, c.w * 0.4), 31);
+    }
     const { sofa, inner } = seating(g, c, c.w > 1.9 ? 3 : 2);
     soft(sofa, 0.4, 0.4, 0.13, -inner / 2 + 0.24, 0.69, 0.45, c.m.cushionA, 0.064, { rx: -0.24, ry: 0.18, rz: 0.08 });
     soft(sofa, 0.36, 0.36, 0.12, inner / 2 - 0.22, 0.67, 0.45, c.m.cushionB, 0.06, { rx: -0.22, ry: -0.2, rz: -0.1 });
@@ -151,12 +192,25 @@ const DRAW = {
   },
 
   armchair(g, c) {
+    const model = !c.after ? "old-armchair" : { mid: "armchair-mid", premium: "armchair-premium" }[c.level];
+    if (model && place(g, model, { h: { "armchair-mid": 0.9, "armchair-premium": 1.02 }[model] || 1, colours: c.m.colours })) return shadow(g, c.w + 0.2, c.d + 0.2, 0, 0, 0.6);
     const { sofa } = seating(g, c, 1);
     soft(sofa, 0.32, 0.32, 0.11, 0, 0.66, 0.45, c.m.cushionA, 0.055, { rx: -0.24, ry: 0.15 });
   },
 
   coffeeTable(g, c) {
     const { m, w, d } = c;
+    const model = !c.after ? "old-coffee" : { mid: "coffee-mid", premium: "coffee-premium" }[c.level];
+    if (model) {
+      const round = model === "coffee-premium", side = Math.min(0.92, d + 0.25);
+      const size = round ? { w: side, d: side, h: 0.38, stretch: true } : { w, d, h: 0.4, stretch: true };
+      if (place(g, model, { ...size, turn: model === "coffee-mid" ? Math.PI / 2 : 0, colours: m.colours })) {
+        const top = size.h + 0.001;
+        if (c.after) books(g, -0.16, top, 0.06);
+        vase(g, 0.17, top, -0.06, m.ceramic, 1);
+        return shadow(g, (round ? side : w) + 0.25, (round ? side : d) + 0.25, 0, 0, 0.45);
+      }
+    }
     soft(g, w - 0.02, 0.045, d - 0.03, 0, 0.4, 0, m.wood, 0.018);
     box(g, w - 0.14, 0.02, d - 0.15, 0, 0.17, 0, m.wood);
     legs(g, [-w / 2 + 0.07, w / 2 - 0.07], [-d / 2 + 0.07, d / 2 - 0.07], 0.39, 0.02, m.metal);
@@ -172,13 +226,17 @@ const DRAW = {
   tvUnit(g, c) {
     const { m, w } = c;
     const tv = wallSpace(g, c.d);
-    soft(tv, w, 0.34, 0.4, 0, 0.32, 0.21, m.wood, 0.012);
-    for (let i = 0; i < 3; i++) {
-      const x = -w / 2 + (w / 3) * (i + 0.5);
-      box(tv, w / 3 - 0.012, 0.3, 0.008, x, 0.32, 0.414, m.wood);
-      box(tv, 0.09, 0.012, 0.012, x, 0.4, 0.424, m.metal);
+    if (!(c.level === "premium" && place(tv, "tv-premium", { z: 0.21, w, h: 0.49, d: 0.4, stretch: true }))) {
+      soft(tv, w, 0.34, 0.4, 0, 0.32, 0.21, m.wood, 0.012);
+      for (let i = 0; i < 3; i++) {
+        const x = -w / 2 + (w / 3) * (i + 0.5);
+        box(tv, w / 3 - 0.012, 0.3, 0.008, x, 0.32, 0.414, m.wood);
+        box(tv, 0.09, 0.012, 0.012, x, 0.4, 0.424, m.metal);
+      }
+      legs(tv, [-w / 2 + 0.07, w / 2 - 0.07], [0.07, 0.35], 0.15, 0.018, m.metal);
     }
-    legs(tv, [-w / 2 + 0.07, w / 2 - 0.07], [0.07, 0.35], 0.15, 0.018, m.metal);
+    if (!c.after && place(tv, "old-tv", { y: 0.49, z: 0.21, h: 0.5 })) return shadow(tv, w + 0.25, 0.65, 0, 0.21, 0.5);
+    if (c.after) place(tv, "succulent", { x: w / 2 - 0.14, y: 0.49, z: 0.2, h: 0.24 });
     const screen = Math.min(1.2, w * 0.78);
     soft(tv, screen, screen * 0.57, 0.032, 0, 0.99, 0.09, mat("#0c0e10", { rough: 0.12, metal: 0.35 }), 0.006);
     box(tv, 0.24, 0.02, 0.14, 0, 0.5, 0.14, m.metal);
@@ -189,6 +247,12 @@ const DRAW = {
   bookshelf(g, c) {
     const { m, w, d } = c;
     const s = wallSpace(g, d);
+    if (c.after && c.level !== "budget" && place(s, "shelf-mid", { z: d / 2, w, h: 1.88, d: d - 0.02, stretch: true, colours: m.colours })) {
+      books(s, -w * 0.22, 1.125, d / 2, 0.3);
+      vase(s, w * 0.2, 1.125, d / 2, m.ceramic, 2);
+      place(s, "basket", { x: 0, y: 1.48, z: d / 2, w: Math.min(0.36, w - 0.2) });
+      return shadow(s, w + 0.15, d + 0.2, 0, d / 2, 0.5);
+    }
     for (const e of [-1, 1]) box(s, 0.024, 1.9, d - 0.02, e * (w / 2 - 0.012), 0.95, d / 2, m.wood);
     const spines = ["#8a4a3c", "#d9cdb4", "#37566a", "#5c6b4e", "#c49a45", "#2f3436"];
     for (let shelf = 0; shelf < 5; shelf++) {
@@ -227,20 +291,24 @@ const DRAW = {
     legs(s, [-w / 2 + 0.06, w / 2 - 0.06], [0.07, 0.55], 0.73, 0.022, m.metal);
     soft(s, 0.34, 0.012, 0.23, -0.05, 0.765, 0.36, mat("#9ea2a5", { metal: 0.8, rough: 0.35 }), 0.005);
     soft(s, 0.34, 0.22, 0.012, -0.05, 0.87, 0.23, mat("#14171a", { rough: 0.15, metal: 0.4 }), 0.004, { rx: -0.18 });
-    lathe(s, [[0.1, 0], [0.06, 0.1], [0.055, 0.1], [0.093, 0]], w / 2 - 0.18, 1.03, 0.2, m.shade);
-    cylinder(s, 0.008, 0.008, 0.3, w / 2 - 0.18, 0.9, 0.2, m.metal);
+    if (!c.after || !place(s, "desk-lamp", { x: w / 2 - 0.16, y: 0.758, z: 0.26, h: 0.56, turn: -0.9 })) {
+      lathe(s, [[0.1, 0], [0.06, 0.1], [0.055, 0.1], [0.093, 0]], w / 2 - 0.18, 1.03, 0.2, m.shade);
+      cylinder(s, 0.008, 0.008, 0.3, w / 2 - 0.18, 0.9, 0.2, m.metal);
+    }
     books(s, -w / 2 + 0.2, 0.76, 0.22, 0.4);
-    chair(s, 0, Math.min(d - 0.22, 0.82), Math.PI, m.wood, m.metal);
+    chair(s, 0, Math.min(d - 0.22, 0.82), Math.PI, m.wood, m.metal, { after: c.after });
     shadow(s, w + 0.2, 0.8, 0, 0.35, 0.4);
   },
 
   diningSmall(g, c) {
     const { m } = c;
-    cylinder(g, 0.38, 0.38, 0.032, 0, 0.74, 0, m.wood);
-    cylinder(g, 0.032, 0.045, 0.72, 0, 0.36, 0, m.metal);
-    cylinder(g, 0.22, 0.24, 0.02, 0, 0.012, 0, m.metal);
-    chair(g, -0.48, 0, Math.PI / 2, m.wood, m.metal);
-    chair(g, 0.48, 0, -Math.PI / 2, m.wood, m.metal);
+    if (c.after || !place(g, "old-table", { h: 0.75 })) {
+      cylinder(g, 0.38, 0.38, 0.032, 0, 0.74, 0, m.wood);
+      cylinder(g, 0.032, 0.045, 0.72, 0, 0.36, 0, m.metal);
+      cylinder(g, 0.22, 0.24, 0.02, 0, 0.012, 0, m.metal);
+    }
+    chair(g, -0.48, 0, Math.PI / 2, m.wood, m.metal, c);
+    chair(g, 0.48, 0, -Math.PI / 2, m.wood, m.metal, c);
     vase(g, 0.05, 0.757, -0.05, m.ceramic);
     shadow(g, 1.4, 0.95, 0, 0, 0.4);
     if (c.has("lights") && c.lightTier !== "budget") pendant(c.hang(1.15, true, false), 0, 0, 1.62, c);
@@ -251,8 +319,8 @@ const DRAW = {
     soft(g, w, 0.035, 0.82, 0, 0.74, 0, m.wood, 0.012);
     legs(g, [-w / 2 + 0.08, w / 2 - 0.08], [-0.32, 0.32], 0.73, 0.028, m.metal);
     for (const x of [-w / 4, w / 4]) {
-      chair(g, x, -0.6, 0, m.wood, m.metal);
-      chair(g, x, 0.6, Math.PI, m.wood, m.metal);
+      chair(g, x, -0.6, 0, m.wood, m.metal, c);
+      chair(g, x, 0.6, Math.PI, m.wood, m.metal, c);
     }
     vase(g, 0, 0.758, 0, m.ceramic);
     fruitBowl(g, 0.3, 0.758, 0.05);
@@ -284,9 +352,12 @@ const DRAW = {
   nightstand(g, c) {
     const { m } = c;
     const s = wallSpace(g, c.d);
-    soft(s, c.w - 0.02, 0.4, 0.34, 0, 0.27, 0.19, m.wood, 0.015);
-    box(s, 0.3, 0.008, 0.008, 0, 0.33, 0.365, m.metal);
-    legs(s, [-0.15, 0.15], [0.06, 0.32], 0.07, 0.014, m.metal);
+    const model = !c.after ? "old-nightstand" : c.level === "budget" ? null : "nightstand-mid";
+    if (!model || !place(s, model, { z: 0.19, w: c.w - 0.02, h: 0.47, d: 0.36, stretch: true, colours: m.colours })) {
+      soft(s, c.w - 0.02, 0.4, 0.34, 0, 0.27, 0.19, m.wood, 0.015);
+      box(s, 0.3, 0.008, 0.008, 0, 0.33, 0.365, m.metal);
+      legs(s, [-0.15, 0.15], [0.06, 0.32], 0.07, 0.014, m.metal);
+    }
     lathe(s, [[0, 0], [0.07, 0], [0.05, 0.14], [0.012, 0.19]], 0, 0.47, 0.18, m.ceramic);
     lathe(s, [[0.12, 0], [0.085, 0.13], [0.08, 0.13], [0.113, 0]], 0, 0.65, 0.18, m.shade);
     ball(s, 0.03, 0, 0.69, 0.18, m.glow, { cast: false });
@@ -309,14 +380,16 @@ const DRAW = {
   dresser(g, c) {
     const { m, w, d } = c;
     const s = wallSpace(g, d);
+    if (!c.after && place(s, "old-dresser", { z: d / 2, w, h: 0.95, d, stretch: true })) return shadow(s, w + 0.2, d + 0.25, 0, d / 2, 0.5);
     soft(s, w, 0.72, d - 0.03, 0, 0.46, d / 2, m.wood, 0.012);
     for (let i = 0; i < 3; i++) {
       box(s, w - 0.03, 0.214, 0.008, 0, 0.23 + i * 0.228, d - 0.012, m.wood);
       box(s, 0.16, 0.012, 0.012, 0, 0.29 + i * 0.228, d - 0.004, m.metal);
     }
     legs(s, [-w / 2 + 0.06, w / 2 - 0.06], [0.06, d - 0.08], 0.1, 0.018, m.metal);
-    vase(s, -w / 4, 0.82, d / 2, m.ceramic);
+    vase(s, -w / 4, 0.82, d / 2, m.ceramic, 2);
     books(s, w / 4, 0.82, d / 2);
+    place(s, "succulent", { x: 0.02, y: 0.82, z: d / 2, h: 0.2 });
     shadow(s, w + 0.2, d + 0.25, 0, d / 2, 0.5);
   },
 
@@ -430,7 +503,7 @@ const DRAW = {
     const cabinet = renewed && tier !== "budget";
     if (cabinet) {
       const vanity = c.finish("vanity", tier);
-      const front = vanity.wood ? surface(planks(vanity.color, { rows: 5, seed: 8 }), { rough: 0.42 }) : mat(vanity.color, { rough: 0.35 });
+      const front = vanity.wood ? surface(veneer(vanity.color, { rows: 5, seed: 8 }), { rough: 0.42 }) : mat(vanity.color, { rough: 0.35 });
       const width = tier === "premium" ? c.w + 0.14 : c.w - 0.04;
       soft(s, width, 0.38, 0.44, 0, 0.61, 0.23, front, 0.012);
       box(s, width - 0.06, 0.006, 0.004, 0, 0.63, 0.453, mat("#3b2c1e"));
@@ -554,7 +627,7 @@ function drawKitchen(g, c) {
   const fridge = appliance("fridge"), oven = appliance("oven"), hob = oven === "cooker" ? "cooker" : appliance("hob");
   const hood = appliance("hood"), dishwasher = appliance("dishwasher"), microwave = appliance("microwave");
 
-  const front = refreshed ? frontMaterial(pick("fronts")) : surface(planks("#7d5330", { rows: 12, spread: 6, seed: 41, vertical: true }), { rough: 0.6 });
+  const front = refreshed ? frontMaterial(pick("fronts")) : surface(veneer("#7d5330", { rows: 12, spread: 6, seed: 41, vertical: true }), { rough: 0.6 });
   const counter = refreshed ? counterMaterial(pick("counter")) : surface(stone("#b7a787"), { rough: 0.55 });
   const handles = refreshed ? pick("handles") : null;
   const handle = mat(handles ? handles.color : "#a7a59b", { metal: 0.8, rough: 0.3 });
@@ -620,7 +693,8 @@ function drawKitchen(g, c) {
   const hobAt = modules - 1 - (modules > 3 ? 1 : 0);
   const sinkAt = modules > 2 ? (hobAt === 1 ? 0 : 1) : hobAt === 0 ? 1 : 0;
   const dwAt = [sinkAt + 1, sinkAt - 1].find((i) => i >= 0 && i < modules && i !== hobAt);
-  const cooker = oven === "cooker";
+  const old = !c.after && place(k, "old-stove", { x: centre(hobAt), z: 0.3, w: mw - 0.01, h: 0.89, d: 0.6, stretch: true });
+  const cooker = oven === "cooker" || old;
 
   // Carcass, plinth and worktop, leaving a gap for a freestanding cooker.
   const spans = cooker ? [[left, centre(hobAt) - mw / 2], [centre(hobAt) + mw / 2, right]] : [[left, right]];
@@ -634,6 +708,7 @@ function drawKitchen(g, c) {
 
   for (let i = 0; i < modules; i++) {
     const x = centre(i);
+    if (i === hobAt && old) continue;
     if (i === hobAt && cooker) {
       soft(k, mw - 0.012, 0.86, 0.6, x, 0.45, 0.31, white, 0.014);
       soft(k, mw - 0.08, 0.34, 0.012, x, 0.42, 0.615, glass, 0.005);
@@ -716,9 +791,10 @@ function drawKitchen(g, c) {
   } else if (c.after) fruitBowl(k, free, 0.897, 0.34);
   if (c.after) {
     const other = centre(modules > 2 ? (sinkAt === 0 ? 2 : 0) : sinkAt);
-    soft(k, 0.34, 0.018, 0.24, other, 0.906, 0.4, surface(planks("#b98a57", { rows: 6, seed: 12 })), 0.006, { ry: 0.12 });
-    lathe(k, [[0, 0], [0.065, 0], [0.075, 0.05], [0.06, 0.15], [0.03, 0.17], [0, 0.175]], other + 0.04, 0.897, 0.17, c.m.ceramic);
-    lathe(k, [[0, 0], [0.045, 0], [0.058, 0.09], [0, 0.085]], sx + 0.33, 0.897, 0.14, c.m.pot);
+    soft(k, 0.34, 0.018, 0.24, other, 0.906, 0.4, surface(veneer("#b98a57", { rows: 6, seed: 12 })), 0.006, { ry: 0.12 });
+    vase(k, other + 0.04, 0.897, 0.17, c.m.ceramic, 1);
+    if (!place(k, "succulent", { x: sx + 0.33, y: 0.897, z: 0.14, h: 0.22 })) lathe(k, [[0, 0], [0.045, 0], [0.058, 0.09], [0, 0.085]], sx + 0.33, 0.897, 0.14, c.m.pot);
+    else return void shadow(k, c.w + 0.25, 0.95, 0, 0.36, 0.55);
     for (let i = 0; i < 12; i++) ball(k, 0.026, sx + 0.33 + Math.cos(i * 2.4) * 0.04, 1.0 + (i % 4) * 0.022, 0.14 + Math.sin(i * 2.4) * 0.04, mat("#4f7f46", { rough: 0.6 }), { scale: [1, 0.6, 1] });
   } else {
     lathe(k, [[0, 0], [0.07, 0], [0.085, 0.06], [0.05, 0.13], [0, 0.14]], free + 0.04, 0.897, 0.2, mat("#c9b27b", { rough: 0.4, metal: 0.4 }));

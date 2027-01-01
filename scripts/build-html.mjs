@@ -1,5 +1,5 @@
 // Packs the whole app, libraries included, into one file that opens by double-click: dist/FlipWise.html
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
@@ -16,6 +16,13 @@ const local = {
     build.onResolve({ filter: /^https:\/\// }, ({ path }) => {
       if (!LIBRARIES[path]) throw new Error(`No local copy for ${path}`);
       return { path: at(LIBRARIES[path]) };
+    });
+    // Materials, models and the window view travel inside the file.
+    build.onLoad({ filter: /asset-files\.js$/ }, async () => {
+      const files = {};
+      for (const name of await readdir(at("web/assets")))
+        files[name] = `data:${name.endsWith(".json") ? "application/json" : "image/jpeg"};base64,${await readFile(at(`web/assets/${name}`), "base64")}`;
+      return { contents: `const files = ${JSON.stringify(files)};\nexport const assetUrl = (name) => files[name];` };
     });
   },
 };

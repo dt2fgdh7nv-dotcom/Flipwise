@@ -5,7 +5,8 @@ import { mat, surface, box, soft, cylinder, wallShade, contact, bake } from "./s
 import { T, arrange, furnitureFor, keepInside, FURNITURE } from "./arrange.js";
 import { drawItem, furnishings, windowDressing, ceilingLights, balconyRail, tiledMaterial } from "./furniture.js";
 import { applianceFor, finish } from "./materials.js";
-import { planks, herringbone, speckle, wallpaper, plaster, tiles, stone, slats, skyline } from "./textures.js";
+import { assetsReady, outsideView, roomLight } from "./assets.js";
+import { planks, veneer, herringbone, speckle, wallpaper, plaster, tiles, cement, slats, skyline } from "./textures.js";
 
 const INTERIOR_CUT = 1.15;
 const STUB = 0.14;
@@ -22,7 +23,7 @@ export const STYLES = {
 function floorMaterial(f) {
   if (f.kind === "herringbone") return surface(herringbone(f.color), { rough: f.rough, bump: 0.8, env: 0.9 });
   if (f.kind === "tile") return surface(tiles(f.color, "#7d7f7b", { n: f.n, metres: f.metres, jitter: 3, mottled: true }), { rough: f.rough, bump: 1.4 });
-  if (f.kind === "cement") return surface(stone(f.color), { rough: f.rough, env: 0.9 });
+  if (f.kind === "cement") return surface(cement(f.color), { rough: f.rough, env: 0.9 });
   return surface(planks(f.color, { rows: f.rows }), { rough: f.rough, bump: 0.8, env: 0.9 });
 }
 
@@ -158,8 +159,8 @@ function buildDoors(group, room, has, project, tier, pieces) {
     const renewed = has("door") && !entry;
     const chosen = renewed ? finish(project, room.id, "door", tier("door")) : null;
     const material = chosen
-      ? chosen.wood ? surface(planks(chosen.color, { rows: 4, spread: 5, seed: 62, vertical: true }), { rough: 0.4 }) : mat(chosen.color, { rough: 0.42 })
-      : surface(planks(entry ? "#6b472c" : "#a87a4c", { rows: 4, spread: 5, seed: entry ? 61 : 62, vertical: true }), { rough: 0.48 });
+      ? chosen.wood ? surface(veneer(chosen.color, { rows: 4, spread: 5, seed: 62, vertical: true }), { rough: 0.4 }) : mat(chosen.color, { rough: 0.42 })
+      : surface(veneer(entry ? "#6b472c" : "#a87a4c", { rows: 4, spread: 5, seed: entry ? 61 : 62, vertical: true }), { rough: 0.48 });
     const hinge = new THREE.Group();
     const inward = side.side === "back" || side.side === "left" ? 1 : -1;
     const start = d.at - d.width / 2;
@@ -240,6 +241,12 @@ function buildItem(item, room, plan, base, decorations) {
   return holder;
 }
 
+/** The finish level most of a room's work is done in; it also decides the furniture. */
+function roomLevel(scope) {
+  const tiers = Object.values(scope).filter(Boolean);
+  return ["premium", "mid", "budget"].sort((a, b) => tiers.filter((t) => t === b).length - tiers.filter((t) => t === a).length)[0] ?? "mid";
+}
+
 function buildModel(plan, project, after) {
   const style = STYLES[project.style] || STYLES.nordic;
   const group = new THREE.Group();
@@ -274,6 +281,7 @@ function buildModel(plan, project, after) {
     const base = {
       project, room, after, has, tier, style,
       lightTier: tier("lights"),
+      level: after ? roomLevel(scope) : null,
       finish: (part, level) => finish(project, room.id, part, level || "mid"),
       appliance: (slot, kitchenTier = null) => (after ? applianceFor(project, slot, kitchenTier) : "keep"),
     };
@@ -328,6 +336,12 @@ const disposeModel = (model) => model?.group.traverse((o) => o.geometry?.dispose
 
 /** A soft photo-studio surrounding, used for reflections and fill light. */
 function environment(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  if (roomLight()) {
+    const target = pmrem.fromEquirectangular(roomLight());
+    pmrem.dispose();
+    return target;
+  }
   const room = new THREE.Scene();
   const panel = (w, h, d, x, y, z, colour, strength) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(strength) }));
@@ -340,7 +354,6 @@ function environment(renderer) {
   panel(0.1, 3, 5, 5.9, 0.5, 1, "#fff0d8", 3.2);
   panel(0.1, 3, 4, -5.9, 0.5, -1, "#dfeaf6", 2.4);
   panel(6, 2.5, 0.1, 0, 0.5, 5.9, "#ffffff", 1.6);
-  const pmrem = new THREE.PMREMGenerator(renderer);
   const target = pmrem.fromScene(room, 0.03);
   pmrem.dispose();
   room.traverse((o) => (o.geometry?.dispose(), o.material?.dispose()));
@@ -363,8 +376,6 @@ export class Studio3D {
     renderer.toneMappingExposure = 0.72;
     container.appendChild(renderer.domElement);
     this.scene = new THREE.Scene();
-    this.environment = environment(renderer);
-    this.scene.environment = this.environment.texture;
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.12, 80);
     this.scene.add(new THREE.HemisphereLight("#eef3ff", "#8f7c62", 0.35));
     const sun = (this.sun = new THREE.DirectionalLight("#ffebcc", 2.7));
@@ -377,10 +388,7 @@ export class Studio3D {
     // One warm lamp that lights whichever room you are standing in.
     this.lamp = new THREE.PointLight("#ffd7a0", 0, 5, 1.7);
     this.scene.add(this.lamp);
-    this.outside = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 20, 48, 1, true), new THREE.MeshBasicMaterial({ map: skyline(), side: THREE.BackSide, toneMapped: false }));
-    this.outside.position.y = 2.2;
-    this.outside.visible = false;
-    this.scene.add(this.outside);
+    this.surround();
     this.ground = new THREE.Group();
     this.scene.add(this.ground);
 
@@ -402,10 +410,26 @@ export class Studio3D {
     this.resize();
   }
 
+  /** Reflections and the view from the windows; done again once the photographed ones have loaded. */
+  surround() {
+    this.environment?.dispose();
+    this.environment = environment(this.renderer);
+    this.scene.environment = this.environment.texture;
+    if (this.outside) this.scene.remove(this.outside);
+    const photo = outsideView();
+    const geometry = photo ? photo.geometry : new THREE.CylinderGeometry(16, 16, 20, 48, 1, true);
+    this.outside = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: photo ? photo.map : skyline(), side: THREE.BackSide, toneMapped: false }));
+    this.outside.position.y = photo ? 1.5 : 2.2;
+    this.outside.visible = false;
+    this.scene.add(this.outside);
+    this.detailed = assetsReady();
+  }
+
   /** `plan` is the layout after renovation, `today` the layout as it is now. */
   setModel(plan, project, today = plan) {
     const key = [plan.ox, plan.oz, plan.width, plan.depth, today.width, today.depth].join();
     const first = !this.plan;
+    if (this.detailed !== assetsReady()) this.surround();
     this.plan = plan;
     this.today = today;
     this.scope = project.scope;

@@ -8,7 +8,7 @@ import { furnitureFor } from "../arrange.js";
 import { LayoutEditor } from "./editor.js";
 import { PhotoOverlay } from "./photo.js";
 import { Appliances, FinishLevel, Finishes } from "./finishes.js";
-import { html, eur, signed, pct, num, Segmented, Stat, Disclaimer } from "../ui.js";
+import { html, eur, signed, pct, num, Segmented, Stat, Disclaimer, useDetail } from "../ui.js";
 
 const withVat = (n) => n * (1 + RATES.vat.value / 100);
 
@@ -23,6 +23,7 @@ export function StudioView() {
   const [split, setSplit] = useState(0.5);
   const [failed, setFailed] = useState(false);
   const [photo, setPhoto] = useState(false);
+  const detail = useDetail();
 
   useEffect(() => {
     try {
@@ -54,7 +55,7 @@ export function StudioView() {
   }, []);
 
   // The 3D model isn't rebuilt while the floor plan editor covers it.
-  useEffect(() => { if (!editing) viewer.current?.setModel(plan, project, today); }, [editing, plan, project.scope, project.style, project.finishes, project.appliances, project.furniture]);
+  useEffect(() => { if (!editing) viewer.current?.setModel(plan, project, today); }, [editing, plan, project.scope, project.style, project.finishes, project.appliances, project.furniture, detail]);
   useEffect(() => { if (!editing) viewer.current?.setSelected(s.room); }, [editing, s.room, plan]);
   useEffect(() => { if (!editing) viewer.current?.setView(s.view, s.room); }, [editing, s.view, s.room, plan]);
   useEffect(() => viewer.current?.setMode(s.mode), [s.mode]);
@@ -112,7 +113,7 @@ export function StudioView() {
               ${Object.entries(STYLES).map(([key, st]) => html`<option value=${key}>${st.label}</option>`)}
             </select>
           </div>
-          <p class="stage-hint">${s.view === "walk" ? "Drag to look around. Pick a room below to move." : s.view === "plan" ? "Click a room to edit it. Drag furniture to move it." : "Drag to rotate, scroll to zoom. Drag furniture to move it."}</p>`}
+          <p class="stage-hint" role="status">${detail === false ? "Loading real materials and furniture…" : s.view === "walk" ? "Drag to look around. Pick a room below to move." : s.view === "plan" ? "Click a room to edit it. Drag furniture to move it." : "Drag to rotate, scroll to zoom. Drag furniture to move it."}</p>`}
           ${s.view === "walk" ? html`<div class="walk-rooms">${plan.rooms.filter((r) => !r.outdoor).map((r) => html`<button type="button" class=${s.room === r.id ? "on" : ""} onClick=${() => setState({ room: r.id })}>${r.name}</button>`)}</div>` : null}
         </div>
         <div class="kpis">

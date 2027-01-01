@@ -212,3 +212,18 @@ test("official prices: by postal code and size, neighbours when there are few sa
   const market = officialMarket(kallio);
   assert.ok(market.asIs / kallio.area < two.perM2 && market.ceilingPerM2 > two.perM2);
 });
+
+test("furniture pack: every model the app places exists, with its photos and a whole mesh", async () => {
+  const { readFile, access } = await import("node:fs/promises");
+  const at = (p) => new URL(`../web/${p}`, import.meta.url);
+  const pack = JSON.parse(await readFile(at("assets/assets.json"), "utf8"));
+  const source = await readFile(at("js/furniture.js"), "utf8");
+  const used = new Set([...source.matchAll(/"((?:old|vase|armchair|coffee|tv|nightstand|shelf|chair|desk)-[a-z]+|plant|succulent|bowl|basket)"/g)].map((m) => m[1]));
+  for (const name of used) assert.ok(pack.models[name], `no model called ${name}`);
+  for (const [name, { parts, data }] of Object.entries(pack.models)) {
+    const even = (n) => n + (n % 2);
+    const bytes = parts.reduce((n, p) => n + p.vertices * 10 + p.indices * 2 + even(p.vertices * 3), 0);
+    assert.equal(Buffer.from(data, "base64").length, bytes, `${name} is cut short`);
+    for (const p of parts) for (const file of [p.map, p.normal, p.arm]) if (file) await access(at(`assets/${file}`));
+  }
+});

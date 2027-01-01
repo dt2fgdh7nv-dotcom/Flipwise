@@ -7,15 +7,16 @@ import { snapshots } from "../scene.js";
 import { priceNote } from "../live.js";
 import { capability } from "../claude.js";
 import { model, useStore, currentProject } from "../store.js";
-import { html, eur, pct, num, day, Stat, Source, Disclaimer } from "../ui.js";
+import { html, eur, pct, num, day, useDetail, Stat, Source, Disclaimer } from "../ui.js";
 
 export function ReportView() {
   const s = useStore();
   const project = currentProject();
   const { plan, today, a } = model(project);
+  const detail = useDetail();
   const pictures = useMemo(() => {
     try { return snapshots(plan, project, today); } catch (e) { console.error(e); return null; }
-  }, [project]);
+  }, [project, detail]);
   const [downloads, setDownloads] = useState(undefined);
   const [status, setStatus] = useState("");
   useEffect(() => { capability("downloads").then(setDownloads); }, []);

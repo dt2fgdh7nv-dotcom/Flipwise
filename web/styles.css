@@ -279,7 +279,9 @@ tr.strong > * { font-weight: 700; }
   .top-right { top: auto; bottom: 8px; left: 8px; right: 8px; justify-content: center; flex-wrap: nowrap; }
   .top-right select { max-width: 150px; }
   .tag { bottom: 58px; }
-  .walk-rooms { bottom: 56px; }
+  .walk-rooms { bottom: 56px; flex-wrap: nowrap; justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
+  .walk-rooms button { flex: none; }
+  .divider:has(~ .walk-rooms) .tag, .walk-rooms ~ .divider .tag { bottom: 98px; }
   .stage-column .kpis { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
   .stage-column .stat:last-child { grid-column: 1 / -1; }
   .stage-column .stat-value { font-size: 20px; }

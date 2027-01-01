@@ -9,13 +9,16 @@
     "build:html": "node scripts/build-html.mjs",
     "test:ui": "node scripts/build-html.mjs && node tests/ui.mjs",
     "build:vendor": "node scripts/build-vendor.mjs",
-    "fetch:statfin": "node scripts/fetch-statfin.mjs"
+    "fetch:statfin": "node scripts/fetch-statfin.mjs",
+    "build:assets": "node scripts/build-assets.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.24.2",
     "htm": "3.1.1",
     "jspdf": "2.5.1",
+    "meshoptimizer": "^0.22.0",
     "playwright-core": "1.57.0",
+    "sharp": "^0.34.5",
     "three": "0.160.0",
     "three-gpu-pathtracer": "0.0.23",
     "three-mesh-bvh": "0.7.8"

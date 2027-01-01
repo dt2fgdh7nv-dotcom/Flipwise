@@ -1,6 +1,9 @@
 // A ray-traced picture of what the 3D view is showing: real bounced light, soft shadows and reflections.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
 
+import { panorama } from "./assets.js";
+import { createCleaner } from "./clean.js";
+
 const emissiveCopies = new WeakMap();
 
 /** In a ray-traced picture lamps really shine, and the ceiling doesn't need its fake glow. */
@@ -15,6 +18,27 @@ function photoMaterial(material, ceiling) {
     emissiveCopies.set(material, copy);
   }
   return emissiveCopies.get(material);
+}
+
+/** The tracer needs to know which way a relief photo lies on each triangle; the live view works that out itself. */
+function withTangents(geometry) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+  const p = g.attributes.position.array, n = g.attributes.normal.array, t = g.attributes.uv.array;
+  const out = new Float32Array((p.length / 3) * 4);
+  for (let f = 0; f < p.length / 9; f++) {
+    const [a, b, c] = [f * 3, f * 3 + 1, f * 3 + 2];
+    const u1 = t[b * 2] - t[a * 2], v1 = t[b * 2 + 1] - t[a * 2 + 1], u2 = t[c * 2] - t[a * 2], v2 = t[c * 2 + 1] - t[a * 2 + 1];
+    const det = u1 * v2 - u2 * v1, side = det < 0 ? -1 : 1;
+    const along = [0, 1, 2].map((k) => ((p[b * 3 + k] - p[a * 3 + k]) * v2 - (p[c * 3 + k] - p[a * 3 + k]) * v1) * side);
+    for (const i of [a, b, c]) {
+      const normal = [n[i * 3], n[i * 3 + 1], n[i * 3 + 2]];
+      const dot = along[0] * normal[0] + along[1] * normal[1] + along[2] * normal[2];
+      const flat = along.map((x, k) => x - normal[k] * dot), length = Math.hypot(...flat);
+      if (length > 1e-12 && det) out.set([...flat.map((x) => x / length), side], i * 4);
+    }
+  }
+  g.setAttribute("tangent", new THREE.BufferAttribute(out, 4));
+  return g;
 }
 
 function skyTexture(top, bottom) {
@@ -55,7 +79,8 @@ function photoScene(viewer) {
     const materials = Array.isArray(o.material) ? o.material : [o.material];
     // Painted-on contact shadows and window panes aren't needed when light is traced properly.
     if (materials.some((m) => m.isMeshBasicMaterial || m.userData.pane)) return;
-    const mesh = new THREE.Mesh(o.geometry, photoMaterial(o.material, model.ceilings.includes(o)));
+    const material = photoMaterial(o.material, model.ceilings.includes(o));
+    const mesh = new THREE.Mesh(material.normalMap ? withTangents(o.geometry) : o.geometry, material);
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(o.matrixWorld);
     scene.add(mesh);
@@ -92,8 +117,8 @@ function photoScene(viewer) {
   scene.environment = skyTexture("#b9d3f2", "#d9d4ca");
   scene.environmentIntensity = inside ? 1.4 : 0.75;
   // Seen through the windows: a brighter sky than the one that lights the room.
-  scene.background = inside ? skyTexture("#9cc4f5", "#eef4f8") : new THREE.Color("#e9edeb");
-  scene.backgroundIntensity = inside ? 1.5 : 1;
+  scene.background = inside ? panorama() || skyTexture("#9cc4f5", "#eef4f8") : new THREE.Color("#e9edeb");
+  scene.backgroundIntensity = inside ? (panorama() ? 1.9 : 1.5) : 1;
   return scene;
 }
 
@@ -102,14 +127,14 @@ function photoScene(viewer) {
  * Resolves to { stop, blob, dispose }.
  */
 export async function startPhoto(viewer, host, { onProgress, target = 300 } = {}) {
-  const { WebGLPathTracer, DenoiseMaterial, FullScreenQuad } = await import("../vendor/pathtracer.js");
+  const { WebGLPathTracer, FullScreenQuad } = await import("../vendor/pathtracer.js");
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   if (!renderer.capabilities.isWebGL2) throw new Error("This browser cannot ray trace.");
   const width = host.clientWidth, height = host.clientHeight;
   renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
   renderer.setSize(width, height);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = viewer.view === "walk" ? 0.85 : 0.9;
+  renderer.toneMappingExposure = viewer.view === "walk" ? 1.3 : 1.05;
   // Hidden until the whole frame has been traced once, so half-finished tiles never show.
   renderer.domElement.style.opacity = "0";
   host.appendChild(renderer.domElement);
@@ -133,15 +158,14 @@ export async function startPhoto(viewer, host, { onProgress, target = 300 } = {}
   tracer.rasterizeScene = false;
   tracer.textureSize.set(512, 512);
 
-  // Smooth the grain away, more gently as real samples pile up.
-  const denoise = new DenoiseMaterial({ map: null });
-  const quad = new FullScreenQuad(denoise);
-  tracer.renderToCanvasCallback = (targetBuffer) => {
-    denoise.uniforms.map.value = targetBuffer.texture;
-    const grain = Math.max(0.15, 1 - tracer.samples / target);
-    denoise.uniforms.sigma.value = 1 + 3 * grain;
-    denoise.uniforms.threshold.value = 0.02 + 0.08 * grain;
-    quad.render(renderer);
+  const cleaner = createCleaner(renderer, scene, camera, FullScreenQuad);
+  // Clean once per finished pass, not once per tile.
+  let shown = 0;
+  tracer.renderToCanvasCallback = (traced) => {
+    const passes = Math.floor(tracer.samples);
+    if (passes <= shown) return;
+    shown = passes;
+    cleaner.draw(traced.texture, passes);
   };
   tracer.setScene(scene, camera);
 
@@ -166,6 +190,7 @@ export async function startPhoto(viewer, host, { onProgress, target = 300 } = {}
     dispose() {
       stop();
       // The tracer's own dispose() assumes parts this version doesn't create, so the context is dropped instead.
+      cleaner.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
