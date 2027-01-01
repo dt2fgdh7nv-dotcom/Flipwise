@@ -42,7 +42,7 @@ export function PhotoOverlay({ viewer, name, onClose }) {
 
   const save = async () => {
     try {
-      const data = await (await fetch(render.current.dataURL())).blob();
+      const data = await render.current.blob();
       await downloads.save({ filename: `flipwise-${name}-photo.jpg`, data });
       setNote("Saved.");
     } catch (error) {

@@ -99,7 +99,7 @@ function photoScene(viewer) {
 
 /**
  * Start rendering into `host`. The picture gets cleaner the longer it runs.
- * Resolves to { stop, dataURL, dispose }.
+ * Resolves to { stop, blob, dispose }.
  */
 export async function startPhoto(viewer, host, { onProgress, target = 300 } = {}) {
   const { WebGLPathTracer, DenoiseMaterial, FullScreenQuad } = await import("../vendor/pathtracer.js");
@@ -162,7 +162,7 @@ export async function startPhoto(viewer, host, { onProgress, target = 300 } = {}
   };
   return {
     stop,
-    dataURL: () => renderer.domElement.toDataURL("image/jpeg", 0.93),
+    blob: () => new Promise((resolve) => renderer.domElement.toBlob(resolve, "image/jpeg", 0.93)),
     dispose() {
       stop();
       // The tracer's own dispose() assumes parts this version doesn't create, so the context is dropped instead.
