@@ -1,7 +1,7 @@
 // App state. Projects and price edits are remembered in this browser only.
 import { useState, useEffect } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
 import { demoProjects } from "./data.js";
-import { generateLayout } from "./layout.js";
+import { todayPlan, afterPlan } from "./layout.js";
 import { analyze } from "./engine.js";
 
 const KEY = "flipwise.demo.v1";
@@ -19,7 +19,7 @@ function load() {
   return fresh();
 }
 
-let state = { ...load(), view: "dollhouse", mode: "compare", room: null, assistant: false };
+let state = { ...load(), view: "dollhouse", mode: "compare", room: null, assistant: false, editing: "after", editor: "rooms" };
 const listeners = new Set();
 
 export const getState = () => state;
@@ -59,8 +59,9 @@ const cache = new WeakMap();
 export function model(project, prices = state.prices) {
   let entry = cache.get(project);
   if (!entry || entry.prices !== prices) {
-    const plan = generateLayout(project);
-    entry = { prices, plan, a: analyze(project, plan, prices, NOW_YEAR) };
+    const today = todayPlan(project);
+    const plan = afterPlan(project);
+    entry = { prices, plan, today, a: analyze(project, plan, prices, NOW_YEAR, today) };
     cache.set(project, entry);
   }
   return entry;

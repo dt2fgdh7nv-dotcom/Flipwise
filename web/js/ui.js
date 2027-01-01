@@ -1,6 +1,6 @@
 // Formatting and small shared components.
 import { html, useState } from "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js";
-import { generateLayout } from "./layout.js";
+import { afterPlan } from "./layout.js";
 export { html };
 
 const money = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
@@ -58,7 +58,7 @@ export function Slider({ id, label, value, min, max, step, onChange, format }) {
 
 /** Top-down plan drawing used as a thumbnail. */
 export function MiniPlan({ project }) {
-  const plan = generateLayout(project);
+  const plan = afterPlan(project);
   const depth = Math.max(...plan.rooms.map((r) => r.z + r.d));
   return html`
     <svg class="mini-plan" viewBox=${`-0.2 -0.2 ${plan.width + 0.4} ${depth + 0.4}`} role="img" aria-label=${`Floor plan of ${project.name}`}>

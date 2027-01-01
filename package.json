@@ -7,13 +7,16 @@
     "serve": "node scripts/serve.mjs",
     "test": "node --test tests/*.test.mjs",
     "build:html": "node scripts/build-html.mjs",
-    "test:ui": "node scripts/build-html.mjs && node tests/ui.mjs"
+    "test:ui": "node scripts/build-html.mjs && node tests/ui.mjs",
+    "build:vendor": "node scripts/build-vendor.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.24.2",
     "htm": "3.1.1",
     "jspdf": "2.5.1",
     "playwright-core": "1.57.0",
-    "three": "0.160.0"
+    "three": "0.160.0",
+    "three-gpu-pathtracer": "0.0.23",
+    "three-mesh-bvh": "0.7.8"
   }
 }

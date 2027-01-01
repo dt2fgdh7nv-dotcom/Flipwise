@@ -18,6 +18,12 @@ const LIBS = {
 // Stand-in for claude.ai so the AI and download buttons can be exercised. It is only used by this test.
 function fakeClaude() {
   window.__calls = [];
+  window.claude_search = (input) => ({
+    prices: input.split("\n").filter((l) => /^[a-z_.]+\|[a-z]+ \|/.test(l)).slice(0, 3).map((l, i) => {
+      return { id: l.split(" | ")[0], price: Math.round(parseFloat(l.split("current estimate ")[1]) * 1.2), url: i === 2 ? "" : `https://example.com/p${i}`, source: "TEST shop" };
+    }),
+    asIsPerM2: 6100, renovatedPerM2: 7300, period: "TEST 2026", note: "TEST note.", sources: [{ url: "https://example.com/m", title: "TEST review" }],
+  });
   const sample = async (input, options = {}) => {
     window.__calls.push({ input, webSearch: !!options.webSearch, tools: options.tools?.map((t) => t.name) });
     if (options.webSearch) return { text: "TEST market answer.", sources: [{ url: "https://example.com/a", title: "Example source" }, { url: "javascript:alert(1)", title: "bad" }] };
@@ -27,7 +33,8 @@ function fakeClaude() {
     return { text };
   };
   sample.json = async (input, options = {}) => {
-    window.__calls.push({ input, image: options.images ? { type: options.images.type, size: options.images.size } : null });
+    window.__calls.push({ input, webSearch: !!options.webSearch, image: options.images ? { type: options.images.type, size: options.images.size } : null });
+    if (options.webSearch) return window.claude_search(input);
     if (options.images) return { roomType: "kitchen", summary: "TEST photo summary.", issues: ["worn worktop"], dated: ["brown veneer fronts"], picks: [{ package: "refresh", why: "Fronts are sound." }, { package: "sauna", why: "wrong room, must be dropped" }], confidence: "medium" };
     return { headline: "TEST headline.", picks: [{ room: "living", package: "floor", verdict: "do", tier: "mid", why: "Cheap and visible.", confidence: "high" }, { room: "nope", package: "floor", verdict: "do", why: "bad id" }], assumptions: ["TEST assumption"] };
   };
@@ -213,6 +220,187 @@ await check("AI suggestions, photo and market search", async () => {
   await page.screenshot({ path: `${OUT}11-assistant.png` });
 });
 
+const project = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem("flipwise.demo.v1")); return s.projects.find((p) => p.id === s.currentId); });
+const roomBox = (id) => page.locator(`.plan-room[data-room=${id}] > rect`).first().evaluate((r) => ({ x: +r.getAttribute("x"), z: +r.getAttribute("y"), w: +r.getAttribute("width"), d: +r.getAttribute("height"), screen: r.getBoundingClientRect().toJSON() }));
+const drag = async (locator, dx, dy) => {
+  const box = await locator.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 6 });
+  await page.mouse.up();
+};
+const closeAssistant = async () => { if (await page.locator(".assistant").count()) await page.locator(".assistant header button").click(); };
+
+await check("layout editor: drag a wall, costs and 3D follow, undo restores", async () => {
+  await closeAssistant();
+  await page.goto("http://localhost:4199/#studio");
+  await page.locator(".room-tabs button", { hasText: "All rooms" }).click();
+  await page.locator("#view-edit").click();
+  await page.waitForSelector(".editor svg .plan-room");
+  const before = await roomBox("kitchen"), hall = await roomBox("hall"), cost = await kpi(page, "Renovation").textContent();
+  await page.mouse.click(before.screen.x + before.screen.width / 2, before.screen.y + before.screen.height * 0.8);
+  await drag(page.locator("[data-edge=left]"), -(before.screen.width / before.w) * 0.5, 0);
+  const after = await roomBox("kitchen");
+  assert.ok(after.w > before.w + 0.35, `kitchen should be wider: ${before.w} -> ${after.w}`);
+  assert.ok((await roomBox("hall")).w < hall.w - 0.35, "the hall gives up the space");
+  assert.notEqual(await kpi(page, "Renovation").textContent(), cost);
+  await page.getByText("of wall comes out", { exact: false }).or(page.getByText("m of new wall", { exact: false })).first().waitFor();
+  await page.screenshot({ path: `${OUT}16-editor.png` });
+  await page.getByRole("button", { name: "Undo" }).click();
+  assert.equal((await roomBox("kitchen")).w.toFixed(2), before.w.toFixed(2));
+  assert.equal(await kpi(page, "Renovation").textContent(), cost);
+  await page.getByRole("button", { name: "Redo" }).click();
+  assert.ok((await roomBox("kitchen")).w > before.w + 0.35);
+});
+
+await check("layout editor: open a wall, add and delete a room, move the front door", async () => {
+  const link = page.locator("[id^=link-hall-open], #link-hall-open");
+  await link.click();
+  assert.equal(await page.evaluate(() => document.querySelector("#link-hall-open").getAttribute("aria-pressed")), "true");
+  await page.locator("#room-name").fill("Open kitchen");
+  await page.locator("#room-name").blur();
+  assert.equal((await project()).planAfter.rooms.find((r) => r.id === "kitchen").name, "Open kitchen");
+  // Make space, then add a room in it and take it away again.
+  const living = await roomBox("living");
+  await page.mouse.click(living.screen.x + 30, living.screen.y + living.screen.height - 30);
+  await page.locator("#room-d").fill((living.d - 1.2).toFixed(2));
+  await page.locator("#room-d").blur();
+  const rooms = await page.locator(".plan-room").count();
+  await page.locator(".editor svg").click({ position: { x: 8, y: 8 } });
+  await page.selectOption("#add-room", "sauna");
+  assert.equal(await page.locator(".plan-room").count(), rooms + 1);
+  await page.locator("#delete-room").click();
+  assert.equal(await page.locator(".plan-room").count(), rooms);
+  await page.locator("#reset-layout").click();
+  assert.equal((await project()).planAfter, undefined);
+});
+
+await check("furniture editor: drag, turn, remove, add, reset", async () => {
+  await page.locator("#editor-furniture").click();
+  const sofa = page.locator('[data-item="living:sofa-0"] rect');
+  await sofa.waitFor();
+  await drag(sofa, 0, -50);
+  const moved = (await project()).furniture.living;
+  assert.ok(moved.some((i) => i.type === "sofa"));
+  await page.locator("#turn-item").click();
+  const turned = (await project()).furniture.living.find((i) => i.type === "sofa");
+  assert.equal(turned.r, (moved.find((i) => i.type === "sofa").r + 90) % 360);
+  await page.selectOption("#add-item", "bookshelf");
+  assert.ok((await project()).furniture.living.some((i) => i.type === "bookshelf"));
+  await page.screenshot({ path: `${OUT}17-furniture.png` });
+  await page.locator("#remove-item").click();
+  assert.ok(!(await project()).furniture.living.some((i) => i.type === "bookshelf"));
+  await page.getByRole("button", { name: "Arrange automatically" }).click();
+  assert.equal((await project()).furniture.living, undefined);
+  await page.locator("#editor-rooms").click();
+});
+
+await check("furniture can be dragged in the 3D view", async () => {
+  await page.locator("#view-dollhouse").click();
+  await page.locator("#mode-after").click();
+  await page.waitForTimeout(1200);
+  const spot = await page.evaluate(() => {
+    const s = window.__studio;
+    const holder = s.after.furniture.find((h) => h.userData.roomId === "living" && h.userData.itemId === "sofa-0");
+    const v = holder.position.clone().add(s.after.offset);
+    v.y = 0.4;
+    v.project(s.camera);
+    const r = s.renderer.domElement.getBoundingClientRect();
+    return { x: r.x + ((v.x + 1) / 2) * r.width, y: r.y + ((1 - v.y) / 2) * r.height };
+  });
+  const angle = await page.evaluate(() => window.__studio.orbit.azimuth);
+  await page.mouse.move(spot.x, spot.y);
+  await page.mouse.down();
+  await page.mouse.move(spot.x + 60, spot.y - 40, { steps: 6 });
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.__studio.orbit.azimuth), angle, "the camera must not turn while dragging furniture");
+  assert.ok((await project()).furniture?.living?.some((i) => i.type === "sofa"), "the new position is saved");
+});
+
+await check("materials and appliances change the look and the price", async () => {
+  await page.locator(".room-tabs button", { hasText: "Kitchen" }).click();
+  const cost = await kpi(page, "Renovation").textContent();
+  await page.locator('[data-part=fronts] [data-value=walnut]').click();
+  await page.locator('[data-part=counter] [data-value=marble]').click();
+  await page.locator('[data-part=handles] [data-value=brass]').click();
+  const dearer = await kpi(page, "Renovation").textContent();
+  assert.notEqual(dearer, cost);
+  await page.selectOption("#appliance-fridge", "american");
+  await page.selectOption("#appliance-oven", "cooker");
+  assert.ok(await page.locator("#appliance-hob").isDisabled());
+  assert.notEqual(await kpi(page, "Renovation").textContent(), dearer);
+  await page.locator('[data-part=floor] [data-value=herring-smoked]').click();
+  await page.locator("[data-all=floor]").click();
+  const p = await project();
+  assert.equal(p.finishes.living.floor, "herring-smoked");
+  assert.equal(p.finishes.kitchen.fronts, "walnut");
+  await page.locator("#view-walk").click();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${OUT}18-kitchen-picked.png` });
+});
+
+await check("budget, mid and premium show different homes", async () => {
+  await page.locator(".room-tabs button", { hasText: "All rooms" }).click();
+  await page.locator("#view-dollhouse").click();
+  const seen = {};
+  for (const level of ["budget", "mid", "premium"]) {
+    await page.locator(`#level-${level}`).click();
+    await page.waitForTimeout(1200);
+    seen[level] = { cost: await kpi(page, "Renovation").textContent(), picture: await page.evaluate(() => window.__studio.snapshot("after")) };
+    await page.screenshot({ path: `${OUT}19-level-${level}.png` });
+    await page.locator("#view-walk").click();
+    for (const room of ["Kitchen", "Bathroom", "Living room"]) {
+      await page.locator(".walk-rooms button", { hasText: room }).click();
+      await page.waitForTimeout(900);
+      await page.screenshot({ path: `${OUT}20-${level}-${room.split(" ")[0].toLowerCase()}.png` });
+    }
+    await page.locator("#view-dollhouse").click();
+    await page.locator(".room-tabs button", { hasText: "All rooms" }).click();
+  }
+  assert.equal(new Set(Object.values(seen).map((s) => s.cost)).size, 3);
+  assert.equal(new Set(Object.values(seen).map((s) => s.picture)).size, 3);
+  await page.locator("#level-mid").click();
+});
+
+await check("today's prices and market: review first, then apply", async () => {
+  await page.locator("#view-dollhouse").click();
+  const cost = await kpi(page, "Renovation").textContent();
+  await page.goto("http://localhost:4199/#prices");
+  await page.locator("#check-prices:not([disabled])").click();
+  await page.locator(".changes tbody tr").first().waitFor();
+  assert.equal(await page.locator(".changes tbody tr").count(), 2, "the line without a link is dropped");
+  const sent = await page.evaluate(() => window.__calls.at(-1));
+  assert.ok(sent.webSearch);
+  assert.ok(!sent.input.includes("Esimerkkikatu"));
+  await page.screenshot({ path: `${OUT}21-prices.png` });
+  await page.locator("#apply-prices").click();
+  await page.getByText("Updated 2 prices.").waitFor();
+  assert.equal(await page.locator(".price-table a").count(), 2);
+  await page.goto("http://localhost:4199/#studio");
+  assert.notEqual(await kpi(page, "Renovation").textContent(), cost);
+  await page.goto("http://localhost:4199/#money");
+  await page.locator("#check-market:not([disabled])").click();
+  await page.locator("#apply-market").click();
+  await page.getByText("Web check: TEST review", { exact: false }).first().waitFor();
+  assert.equal((await project()).market.ceilingPerM2, 7300);
+  await page.goto("http://localhost:4199/#prices");
+  await page.getByRole("button", { name: "Clear my prices" }).click();
+  await page.goto("http://localhost:4199/#studio");
+});
+
+await check("photo: ray traces the view and goes back", async () => {
+  await page.locator("#view-dollhouse").click();
+  await page.locator("#mode-compare").click();
+  await page.waitForTimeout(600);
+  await page.locator("#take-photo").click();
+  await page.getByText(/Developing… [1-9]\d* passes/).waitFor({ timeout: 150000 });
+  assert.equal(await page.locator(".photo-host canvas").count(), 1);
+  await page.screenshot({ path: `${OUT}22-photo.png`, timeout: 60000 });
+  await page.locator("#close-photo").click({ timeout: 60000 });
+  await page.locator(".photo-overlay").waitFor({ state: "detached" });
+});
+
 await check("changes survive a reload", async () => {
   await page.reload();
   await page.waitForSelector(".room-label");
@@ -253,11 +441,14 @@ await offline.route(/^https?:\/\//, (route) => route.abort());
 const filePage = await offline.newPage();
 const fileErrors = [];
 filePage.on("pageerror", (e) => fileErrors.push(e.message));
-await check("single HTML file works offline: 3D, money and PDF download", async () => {
+await check("single HTML file works offline: 3D, photo and PDF download", async () => {
   await filePage.goto(new URL("../dist/FlipWise.html", import.meta.url).href);
   await filePage.waitForSelector(".room-label", { timeout: 30000 });
   await filePage.waitForTimeout(900);
   await filePage.screenshot({ path: `${OUT}15-file.png` });
+  await filePage.locator("#take-photo").click();
+  await filePage.getByText(/Developing… [1-9]\d* passes/).waitFor({ timeout: 150000 });
+  await filePage.locator("#close-photo").click({ timeout: 60000 });
   await filePage.getByRole("link", { name: "Client report" }).click();
   await filePage.waitForSelector(".pictures img");
   const [download] = await Promise.all([filePage.waitForEvent("download"), filePage.getByRole("button", { name: "Download PDF" }).click()]);

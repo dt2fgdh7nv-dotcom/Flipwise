@@ -2,6 +2,7 @@
 import { analyzeDeal, maxOffer, payoff, setPackage, RATES, maintenanceName } from "../engine.js";
 import { NOW_YEAR, model, setState, updateDeal, updateProject, useStore, currentProject, resetDemo } from "../store.js";
 import { html, eur, signed, pct, num, day, Stat, Slider, NumberField, Segmented, Source, Disclaimer } from "../ui.js";
+import { MarketCheck } from "./live.js";
 
 export function MoneyView() {
   const s = useStore();
@@ -50,6 +51,8 @@ export function MoneyView() {
             <${NumberField} id="ceiling" label="Top price in the area" unit="€/m²" value=${project.market.ceilingPerM2} onChange=${(v) => updateProject(project.id, (p) => ({ market: { ...p.market, ceilingPerM2: v } }))} />
           </div>
           <${Source} source=${project.market.source} date=${project.market.date} />
+          ${project.market.url ? html`<a class="small" href=${project.market.url} target="_blank" rel="noopener noreferrer">Open the source</a>` : null}
+          <${MarketCheck} project=${project} />
         </section>
 
         <div class="money-main">

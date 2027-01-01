@@ -4,6 +4,9 @@ import { ITEMS, TIERS } from "../web/js/catalog.js";
 import { generateLayout, parseLayout } from "../web/js/layout.js";
 import { analyze, analyzeDeal, capitalIncomeTax, estimate, maxOffer, packageLines, packagesFor, payoff, setPackage, unitPrice, PACKAGES } from "../web/js/engine.js";
 import { demoProjects, newProject } from "../web/js/data.js";
+import { afterPlan, buildPlan, layoutDiff, linkKey, todayPlan, toSpec } from "../web/js/layout.js";
+import { moveWall, setLink } from "../web/js/edit.js";
+import { applyPrices, marketResult, priceChanges, wanted } from "../web/js/live.js";
 
 const [kallio, porvoo, tikkurila] = ["kallio", "porvoo", "tikkurila"].map((id) => demoProjects().find((p) => p.id === id));
 const layouts = ["1h+kk", "1h+k", "2h+k", "2h+kt+s", "3h+k", "3h+k+s", "4h+k+s", "5h+k+s"];
@@ -135,4 +138,64 @@ test("a new property gets a model and numbers straight away", () => {
   const a = analyze(p, plan, {}, 2027);
   assert.ok(a.est.total > 10000 && Number.isFinite(a.expected.roi));
   for (const r of plan.rooms) assert.ok(packagesFor(r).length >= 1);
+});
+
+const shape = (plan) => plan.rooms.map((r) => [r.id, r.x, r.z, r.w, r.d].map((v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v)));
+
+test("an unedited layout survives the round trip to the editor", () => {
+  for (const p of demoProjects()) {
+    const plan = todayPlan(p);
+    assert.deepEqual(shape(buildPlan(toSpec(plan))), shape(plan), p.id);
+    const diff = layoutDiff(plan, afterPlan(p));
+    assert.equal(diff.removed, 0);
+    assert.equal(diff.added, 0);
+  }
+});
+
+test("moving and opening walls is costed and flagged", () => {
+  const spec = toSpec(todayPlan(kallio));
+  const plain = analyze(kallio, todayPlan(kallio), {}, 2027, todayPlan(kallio));
+  assert.ok(!plain.est.groups.some((g) => g.pkg === "layout"));
+
+  for (const edited of [setLink(spec, linkKey("hall", "kitchen"), { type: "open" }), moveWall(spec, "kitchen", "left", spec.rooms.find((r) => r.id === "kitchen").x - 0.5)]) {
+    const project = { ...kallio, planAfter: edited };
+    const a = analyze(project, afterPlan(project), {}, 2027, todayPlan(project));
+    assert.ok(a.est.groups.some((g) => g.pkg === "layout"));
+    assert.ok(a.est.total > plain.est.total);
+  }
+});
+
+test("picked appliances are priced, keeping the old one is free", () => {
+  const plan = todayPlan(kallio);
+  const cost = (appliances) => estimate({ ...kallio, appliances }, plan).total;
+  const base = cost({ fridge: "keep" });
+  assert.ok(cost({ fridge: "american" }) > cost({ fridge: "steel" }));
+  assert.ok(cost({ fridge: "steel" }) > base);
+});
+
+test("web prices need a link, are stored without VAT and odd ones stay unticked", () => {
+  const est = estimate(kallio, todayPlan(kallio));
+  const rows = wanted("plan", est);
+  assert.ok(rows.length > 10 && rows.length <= 45);
+  const [a, b, c] = rows;
+  const old = unitPrice(a.code, a.tier).typical;
+  const changes = priceChanges({ prices: [
+    { id: a.id, price: old * 1.255 * 1.1, url: "https://example.com/a", source: "Shop" },
+    { id: b.id, price: 50, url: "javascript:alert(1)" },
+    { id: c.id, price: unitPrice(c.code, c.tier).typical * 10, url: "https://example.com/c" },
+    { id: "nonsense|mid", price: 10, url: "https://example.com/d" },
+  ] }, rows, {});
+  assert.deepEqual(changes.map((x) => [x.id, x.use]), [[a.id, true], [c.id, false]]);
+  const prices = applyPrices({}, changes);
+  const updated = unitPrice(a.code, a.tier, prices);
+  assert.ok(Math.abs(updated.typical - old * 1.1) < 0.02);
+  assert.equal(updated.url, "https://example.com/a");
+  assert.equal(unitPrice(c.code, c.tier, prices).custom, false);
+});
+
+test("market figures without a source are not used", () => {
+  assert.equal(marketResult({ asIsPerM2: 5000, renovatedPerM2: 6000, sources: [] }, kallio), null);
+  const found = marketResult({ asIsPerM2: 5000, renovatedPerM2: 999999, sources: [{ url: "https://example.com", title: "Review" }] }, kallio);
+  assert.equal(found.asIs, Math.round((5000 * kallio.area) / 1000) * 1000);
+  assert.equal(found.renovatedPerM2, null);
 });

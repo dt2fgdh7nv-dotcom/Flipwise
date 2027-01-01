@@ -16,7 +16,7 @@ function loadJsPdf() {
   });
 }
 
-export async function buildReport({ project, a, pictures }) {
+export async function buildReport({ project, a, pictures, note = "Renovation prices: provisional estimates" }) {
   const JsPDF = await loadJsPdf();
   const doc = new JsPDF({ unit: "mm", format: "a4" });
   const W = 210, M = 16;
@@ -87,7 +87,7 @@ export async function buildReport({ project, a, pictures }) {
   const rooms = [...new Set(a.est.groups.map((g) => g.roomName))];
   for (const name of rooms) {
     const groups = a.est.groups.filter((g) => g.roomName === name);
-    const label = `${name}: ${groups.map((g) => `${g.name.toLowerCase()} (${g.tier})`).join(", ")}`;
+    const label = `${name}: ${groups.map((g) => `${g.name.toLowerCase()}${g.pkg === "layout" || g.pkg === "appliances" ? "" : ` (${g.tier})`}`).join(", ")}`;
     const cost = eur(groups.reduce((sum, g) => sum + g.total, 0) * vat);
     doc.setFontSize(9.5);
     const lines = doc.splitTextToSize(clean(label), W - 2 * M - 30);
@@ -111,7 +111,7 @@ export async function buildReport({ project, a, pictures }) {
   }
 
   heading("Basis");
-  text(`Market value: ${project.market.source}, ${day(project.market.date)}. Renovation prices: provisional estimates unless replaced with quotes.`, { size: 9 });
+  text(`Market value: ${project.market.source}, ${day(project.market.date)}. ${note}.`, { size: 9 });
   text(`Transfer tax ${project.ownership === "real" ? RATES.transferReal.value : RATES.transferShare.value} %, corporate tax ${RATES.corporate.value} %, capital income tax ${RATES.capitalLow.value}/${RATES.capitalHigh.value} %, VAT ${RATES.vat.value} % (Vero.fi).`, { size: 9 });
   text(DISCLAIMER, { size: 9, bold: true, color: [138, 90, 0] });
   return doc.output("blob");

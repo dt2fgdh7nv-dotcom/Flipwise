@@ -1,5 +1,7 @@
 // Unit prices, euros excluding VAT (labour + materials), Finland 2026.
 // PROVISIONAL FlipWise estimates: replace with quotes or your own price list (editable in the app).
+import { APPLIANCES, applianceCode } from "./materials.js";
+
 export const PRICE_SOURCE = "FlipWise provisional estimate";
 export const PRICE_DATE = "2026-10-17";
 
@@ -10,7 +12,6 @@ export const ITEMS = {
   "kitchen.cabinets": item("Cabinets & doors, installed", "Keittiökalusteet", "lm", [450, 800], [900, 1500], [1800, 3500], 0.25),
   "kitchen.refresh": item("Door & handle swap", "Ovien ja vetimien vaihto", "lm", [120, 220], [220, 400], [400, 700], 0.3),
   "kitchen.countertop": item("Worktop", "Työtaso", "lm", [80, 180], [250, 500], [600, 1200], 0.25),
-  "kitchen.appliances": item("Appliance package", "Kodinkoneet", "set", [1800, 2800], [3000, 5000], [6000, 12000], 0.05),
   "kitchen.sink": item("Sink, tap & water connections", "Allas ja vesiliitännät", "pcs", [400, 700], [700, 1100], [1200, 2000], 0.55, { cert: "plumbing", notice: true }),
   "kitchen.backsplash": item("Backsplash tiling", "Välitilan laatoitus", "m2", [80, 120], [110, 170], [160, 260], 0.6),
 
@@ -29,6 +30,13 @@ export const ITEMS = {
   "flooring.laminate": item("Laminate, installed", "Laminaatti", "m2", [28, 40], [38, 55], [55, 75], 0.45),
   "flooring.vinyl": item("Vinyl plank, installed", "Vinyylilankku", "m2", [35, 50], [45, 65], [60, 90], 0.45),
   "flooring.parquet": item("Parquet, installed", "Parketti", "m2", [55, 75], [75, 110], [110, 180], 0.35),
+
+  "flooring.tile": item("Floor tiles, installed", "Lattialaatta", "m2", [55, 80], [75, 115], [110, 170], 0.55),
+  "flooring.microcement": item("Microcement floor", "Mikrosementti", "m2", [90, 130], [110, 160], [140, 210], 0.65),
+
+  "walls.demolish": item("Remove partition wall", "Väliseinän purku", "m2", [25, 45], [30, 55], [35, 65], 0.9, { notice: true }),
+  "walls.build": item("New partition wall, boarded", "Uusi väliseinä", "m2", [60, 90], [75, 110], [90, 140], 0.6, { notice: true }),
+  "walls.survey": item("Structural check before removing walls", "Rakenteiden selvitys", "job", [300, 600], [400, 800], [500, 1000], 1),
 
   "walls.paint": item("Paint walls incl. patching", "Seinien maalaus", "m2", [10, 14], [13, 18], [17, 25], 0.8),
   "walls.ceiling": item("Paint ceiling", "Katon maalaus", "m2", [11, 15], [14, 19], [18, 26], 0.8),
@@ -49,6 +57,11 @@ export const ITEMS = {
   "general.cleaning": item("Final cleaning", "Loppusiivous", "m2", [4, 6], [5, 8], [7, 10], 0.95),
   "general.asbestos": item("Asbestos survey", "Asbestikartoitus", "job", [500, 900], [600, 1000], [700, 1200], 1, { cert: "asbestos" }),
 };
+
+// Appliances cost the same whatever the renovation level: you pay for the model you pick.
+for (const [slot, appliance] of Object.entries(APPLIANCES))
+  for (const option of appliance.options)
+    if (option.price) ITEMS[applianceCode(slot, option.id)] = item(`${appliance.name}: ${option.name.toLowerCase()}`, appliance.fi, "pcs", option.price, option.price, option.price, 0.1, { flat: true });
 
 export const CERTS = {
   waterproofing: { label: "Certified waterproofer", detail: "Wet-room waterproofing needs a certified installer and a tested system, documented for the housing company." },

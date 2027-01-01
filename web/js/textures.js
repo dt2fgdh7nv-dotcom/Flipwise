@@ -381,3 +381,43 @@ export const edgeShade = () =>
     g.fillStyle = grad;
     g.fillRect(0, 0, s, s);
   });
+
+export const terrazzo = (base) =>
+  texture(`terrazzo:${base}`, 1024, 1.2, (g, s) => {
+    const r = random(31);
+    g.fillStyle = base;
+    g.fillRect(0, 0, s, s);
+    const chips = ["#8d8478", "#b7776a", "#5f6f68", "#f4efe4", "#3f4244", "#c9a45c"];
+    for (let i = 0; i < 2600; i++) {
+      const x = r() * s, y = r() * s, size = 3 + r() * (i % 13 === 0 ? 22 : 9);
+      g.fillStyle = chips[Math.floor(r() * chips.length)];
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + size, y + r() * size * 0.6);
+      g.lineTo(x + r() * size, y + size);
+      g.closePath();
+      g.fill();
+    }
+    noise(g, s, r, 5000, 0.07);
+  });
+
+/** Vertical timber battens for a feature wall. */
+export const slats = (base) => {
+  const count = 8;
+  const draw = (colour) => (g, s) => {
+    const r = random(37), lines = random(38);
+    const step = s / count;
+    g.fillStyle = colour ? "#1c1814" : "#222";
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < count; i++) {
+      g.fillStyle = colour ? shade(base, (r() - 0.5) * 20) : "#fff";
+      g.fillRect(i * step, 0, step * 0.68, s);
+      if (!colour) continue;
+      for (let j = 0; j < 7; j++) {
+        g.fillStyle = `rgba(60,35,15,${0.08 + lines() * 0.16})`;
+        g.fillRect(i * step + lines() * step * 0.66, 0, 1 + lines() * 2, s);
+      }
+    }
+  };
+  return texture(`slats:${base}`, 512, 0.48, draw(true), draw(false));
+};

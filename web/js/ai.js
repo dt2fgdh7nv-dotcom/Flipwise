@@ -1,6 +1,7 @@
 // What the assistant is told, and what it may change. FlipWise calculates; Claude advises.
 import { PACKAGES, RATES, STATUSES, maintenanceName, maxOffer, packagesFor, payoff, setPackage } from "./engine.js";
 import { STYLES } from "./scene.js";
+import { APPLIANCES, PARTS, ROOM_PARTS, applianceFor, finish } from "./materials.js";
 import { NOW_YEAR, getState, setState, updateDeal, updateProject, model, currentProject } from "./store.js";
 
 const R = (n) => Math.round(n);
@@ -23,7 +24,8 @@ export function context() {
       maxOfferForTargetReturn: maxOffer(project, a.base, getState().targetRoi), targetReturnPct: R(getState().targetRoi * 100), taxProfile: project.deal.taxProfile,
     },
     taxRatesPct: Object.fromEntries(Object.entries(RATES).map(([k, r]) => [k, r.value])),
-    rooms: plan.rooms.map((r) => ({ id: r.id, name: r.name, m2: +(r.w * r.d).toFixed(1), packages: packagesFor(r), selected: project.scope[r.id] || {} })),
+    rooms: plan.rooms.map((r) => ({ id: r.id, name: r.name, m2: +(r.w * r.d).toFixed(1), packages: packagesFor(r), selected: project.scope[r.id] || {}, pickedMaterials: project.finishes?.[r.id] })),
+    appliances: Object.fromEntries(Object.keys(APPLIANCES).map((slot) => [slot, applianceFor(project, slot, plan.rooms.map((r) => project.scope[r.id]?.kitchen).find(Boolean) || null)])),
     renovationOptionsInclVat: payoff(project, plan, getState().prices, NOW_YEAR).map((r) => ({ room: r.roomId, package: r.pkg, selected: r.active, tier: r.tier, cost: R(r.cost), valueAdded: R(r.value), net: R(r.net) })),
     plannedHousingCompanyWorks: (project.pts || []).map((m) => `${maintenanceName(m.kind)} ${m.year}, about ${R(m.perM2 * project.area)} EUR share`),
     riskFlags: a.risks.map((r) => `${r.severity}: ${r.title}`),
@@ -62,6 +64,47 @@ export function tools(onAction) {
         updateProject(project.id, (p) => ({ scope: rooms.reduce((scope, r) => setPackage(scope, r.id, pkg, tier), p.scope) }));
         setState({ room: rooms.length === 1 ? rooms[0].id : null });
         onAction(`${PACKAGES[pkg].name}: ${tier === "off" ? "removed" : tier} in ${rooms.map((r) => r.name).join(", ")}`);
+        return figures();
+      },
+    },
+    {
+      name: "set_material",
+      description: `Pick the colour or material of one part in one room, or in every room that has that part (room='all'). Parts and their material ids: ${Object.entries(PARTS).map(([part, p]) => `${part}: ${Object.keys(p.table).join("|")}`).join("; ")}. wall and accent also take a hex colour like #aabbcc; accent takes 'none'. Returns the new figures.`,
+      inputSchema: { type: "object", properties: { room: { type: "string", description: "room id or 'all'" }, part: { type: "string", enum: Object.keys(PARTS) }, material: { type: "string" } }, required: ["room", "part", "material"] },
+      execute({ room, part, material }) {
+        const project = currentProject();
+        const { plan } = model(project);
+        const def = PARTS[part];
+        if (!def) throw new Error("Unknown part");
+        const ok = def.table[material] || (def.custom && /^#[0-9a-f]{6}$/i.test(material)) || (def.optional && material === "none");
+        if (!ok) throw new Error(`Unknown material '${material}' for ${part}`);
+        const rooms = plan.rooms.filter((r) => (room === "all" || r.id === room) && ROOM_PARTS[r.type].includes(part));
+        if (!rooms.length) throw new Error(`No room '${room}' has '${part}'`);
+        updateProject(project.id, (p) => {
+          const finishes = { ...p.finishes };
+          let scope = p.scope;
+          for (const r of rooms) {
+            finishes[r.id] = { ...finishes[r.id], [part]: material };
+            const wanted = def.packages.filter((pkg) => packagesFor(r).includes(pkg));
+            if (wanted.length && !wanted.some((pkg) => scope[r.id]?.[pkg])) scope = setPackage(scope, r.id, wanted[0], def.table[material]?.tier || "mid");
+          }
+          return { finishes, scope };
+        });
+        const after = currentProject();
+        onAction(`${def.label}: ${finish(after, rooms[0].id, part)?.name || "none"} in ${rooms.map((r) => r.name).join(", ")}`);
+        return figures();
+      },
+    },
+    {
+      name: "set_appliance",
+      description: `Choose a kitchen or bathroom appliance. Options: ${Object.entries(APPLIANCES).map(([slot, a]) => `${slot}: ${a.options.map((o) => o.id).join("|")}`).join("; ")}. Returns the new figures.`,
+      inputSchema: { type: "object", properties: { appliance: { type: "string", enum: Object.keys(APPLIANCES) }, option: { type: "string" } }, required: ["appliance", "option"] },
+      execute({ appliance, option }) {
+        const def = APPLIANCES[appliance];
+        if (!def?.options.some((o) => o.id === option)) throw new Error("Unknown appliance or option");
+        const project = currentProject();
+        updateProject(project.id, { appliances: { ...project.appliances, [appliance]: option } });
+        onAction(`${def.name}: ${def.options.find((o) => o.id === option).name}`);
         return figures();
       },
     },

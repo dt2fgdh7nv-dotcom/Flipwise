@@ -1,5 +1,5 @@
 // Demo portfolio. Every address, company, sale and figure here is fictional.
-import { generateLayout } from "./layout.js";
+import { afterPlan } from "./layout.js";
 import { PACKAGES, packagesFor, setPackage } from "./engine.js";
 
 const DEAL = { debtShare: 0, rahoitusvastike: 0, utilities: 60, otherBuy: 600, otherSell: 1600, agentPct: 3, ltv: 60, loanFee: 900, rate: 5.5, months: 5, taxProfile: "company", saleOverride: null };
@@ -7,7 +7,7 @@ const DEAL = { debtShare: 0, rahoitusvastike: 0, utilities: 60, otherBuy: 600, o
 /** Scope that applies the given packages (in one tier) to every room that takes them. */
 export function scopeFor(project, packages, tier = "mid") {
   let scope = {};
-  for (const room of generateLayout(project).rooms)
+  for (const room of afterPlan(project).rooms)
     for (const pkg of packagesFor(room)) if (packages.includes(pkg)) scope = setPackage(scope, room.id, pkg, tier);
   return scope;
 }

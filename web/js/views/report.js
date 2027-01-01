@@ -4,17 +4,18 @@ import { CERTS } from "../catalog.js";
 import { RATES } from "../engine.js";
 import { buildReport } from "../pdf.js";
 import { snapshots } from "../scene.js";
+import { priceNote } from "../live.js";
 import { capability } from "../claude.js";
 import { model, useStore, currentProject } from "../store.js";
 import { html, eur, pct, num, day, Stat, Source, Disclaimer } from "../ui.js";
 
 export function ReportView() {
-  useStore();
+  const s = useStore();
   const project = currentProject();
-  const { plan, a } = model(project);
+  const { plan, today, a } = model(project);
   const pictures = useMemo(() => {
-    try { return snapshots(plan, project); } catch (e) { console.error(e); return null; }
-  }, [plan, project.scope, project.style]);
+    try { return snapshots(plan, project, today); } catch (e) { console.error(e); return null; }
+  }, [project]);
   const [downloads, setDownloads] = useState(undefined);
   const [status, setStatus] = useState("");
   useEffect(() => { capability("downloads").then(setDownloads); }, []);
@@ -23,7 +24,7 @@ export function ReportView() {
   async function download() {
     setStatus("Building the PDF…");
     try {
-      const data = await buildReport({ project, a, pictures });
+      const data = await buildReport({ project, a, pictures, note: priceNote(a.est.lines, s.prices) });
       await downloads.save({ filename: `flipwise-${project.id}-report.pdf`, data });
       setStatus("PDF saved.");
     } catch (error) {
@@ -57,7 +58,7 @@ export function ReportView() {
         <h2>Renovation plan</h2>
         <div class="scroll"><table>
           <tbody>
-            ${a.est.groups.map((g) => html`<tr><td>${g.roomName}</td><td>${g.name}</td><td>${g.tier}</td><td>${eur(g.total * vat)}</td></tr>`)}
+            ${a.est.groups.map((g) => html`<tr><td>${g.roomName}</td><td>${g.name}</td><td>${g.pkg === "layout" || g.pkg === "appliances" ? "" : g.tier}</td><td>${eur(g.total * vat)}</td></tr>`)}
             ${a.est.auto.lines.length ? html`<tr><td>Whole home</td><td colspan="2">${a.est.auto.lines.map((l) => l.name).join(", ")}</td><td>${eur(a.est.auto.total * vat)}</td></tr>` : null}
             <tr><td colspan="3">Reserve for surprises, 10 %</td><td>${eur(a.expected.renovation - a.est.total * vat)}</td></tr>
             <tr class="strong"><td colspan="3">Total incl. VAT ${RATES.vat.value} %</td><td>${eur(a.expected.renovation)}</td></tr>
@@ -78,7 +79,7 @@ export function ReportView() {
         <h2>Risks to check</h2>
         <ul class="risks">${a.risks.map((r) => html`<li class=${r.severity}><span class="severity">${r.severity}</span><div><b>${r.title}</b><p>${r.detail}</p></div></li>`)}</ul>
       </section>
-      <${Source} source=${`Market value: ${project.market.source}. Renovation prices: provisional estimates`} date=${project.market.date} />
+      <${Source} source=${`Market value: ${project.market.source}. ${priceNote(a.est.lines, s.prices)}`} date=${project.market.date} />
       <${Disclaimer} />
     </div>`;
 }
