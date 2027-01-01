@@ -1,4 +1,5 @@
 // Demo portfolio. Every address, company, sale and figure here is fictional.
+import { officialMarket } from "./statfin.js";
 import { afterPlan } from "./layout.js";
 import { PACKAGES, packagesFor, setPackage } from "./engine.js";
 
@@ -98,6 +99,7 @@ export function demoProjects() {
 export function newProject(form) {
   const debt = form.ownership === "real" ? 0 : form.debtShare;
   const debtFree = form.price + debt;
+  const official = form.asIs ? null : officialMarket(form);
   const asIs = form.asIs || Math.round((debtFree * 1.06) / 1000) * 1000;
   const p = {
     id: `p${Date.now().toString(36)}`,
@@ -106,7 +108,7 @@ export function newProject(form) {
     type: form.type, ownership: form.ownership, area: form.area, layout: form.layout,
     sauna: /\+s\b/.test(form.layout), balcony: !!form.balcony, buildYear: form.buildYear, floor: "", condition: form.condition, status: "lead",
     deal: { ...DEAL, price: form.price, debtShare: debt, hoitovastike: form.hoitovastike, rahoitusvastike: form.rahoitusvastike || 0 },
-    market: { asIs, ceilingPerM2: Math.round((asIs * 1.35) / form.area / 10) * 10, source: form.asIs ? "Your estimate" : "Assumption: 6 % above your price", date: new Date().toISOString().slice(0, 10) },
+    market: official || { asIs, ceilingPerM2: Math.round((asIs * 1.35) / form.area / 10) * 10, source: form.asIs ? "Your estimate" : "Assumption: 6 % above your price", date: new Date().toISOString().slice(0, 10) },
     comps: [], pts: [], lastPipe: null, style: "nordic",
   };
   p.scope = scopeFor(p, DEFAULT_PACKAGES);

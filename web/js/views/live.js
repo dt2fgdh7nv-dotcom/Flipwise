@@ -4,7 +4,8 @@ import { ITEMS, TIER_LABEL } from "../catalog.js";
 import { GROUPS, wanted, pricePrompt, priceChanges, applyPrices, marketPrompt, marketResult, today } from "../live.js";
 import { capability } from "../claude.js";
 import { setState, updateProject, useStore, model, currentProject } from "../store.js";
-import { html, eur, day } from "../ui.js";
+import { BELOW_AVERAGE, STATFIN, TOP_ABOVE_AVERAGE, officialMarket, officialPrice } from "../statfin.js";
+import { html, eur, num, pct, day, Source } from "../ui.js";
 
 const explain = (e) =>
   e?.code === "rate_limited" ? "Too many requests, or your Claude usage limit is reached. Try again later."
@@ -97,6 +98,25 @@ export function PriceCheck() {
         </div>
         <p class="muted small">${changes.length} of ${rows.length} found on ${day(today())}. Web prices can be wrong or out of date: open a few sources before relying on them.</p>` : null}
     </section>`;
+}
+
+/** Official averages for the postal code. Part of the app's own data, so this works everywhere, offline too. */
+export function OfficialPrices({ project }) {
+  const o = officialPrice(project);
+  if (!o) return html`<p class="muted small">${project.postal ? `Statistics Finland has no published price for ${project.postal}.` : "Add a postal code to see official sale prices."}</p>`;
+  const market = officialMarket(project);
+  const own = project.market.asIs / project.area;
+  const gap = own / o.perM2 - 1;
+  return html`
+    <div class="found" id="official">
+      <p><b>Official sale prices</b></p>
+      <p><b>${eur(o.perM2)}/m²</b> on average for ${o.kind} in ${o.place}.</p>
+      <p class="muted small">${num(o.sales)} sales in ${o.year}, average ${eur(o.average)}/m²${o.quarter ? `, moved ${o.change > 0 ? "up" : "down"} ${Math.abs(o.change)} % with the city's prices to ${o.quarter}` : ""}.${o.few ? " Few sales, so treat it as rough." : ""}${o.spread ? ` Half of all ${project.type === "rowhouse" ? "terraced houses" : "flats"} in ${project.city} sold for ${eur(o.spread[0])} to ${eur(o.spread[2])}/m².` : ""}</p>
+      <p class="small">Your value as it is today is ${eur(own)}/m², ${Math.abs(gap) < 0.01 ? "the same as" : `${pct(Math.abs(gap), 0)} ${gap > 0 ? "above" : "below"}`} that average.</p>
+      <div class="row"><button type="button" id="use-official" onClick=${() => updateProject(project.id, (p) => ({ market: { ...p.market, ...market } }))}>Use ${eur(market.asIs)} as it is, ${eur(market.ceilingPerM2)}/m² at the top</button></div>
+      <p class="muted small">Assumes a home needing renovation sells ${Math.round(BELOW_AVERAGE * 100)} % under the average and a top one ${Math.round(TOP_ABOVE_AVERAGE * 100)} % over.</p>
+      <${Source} source=${STATFIN.name} date=${STATFIN.fetched} />
+    </div>`;
 }
 
 export function MarketCheck({ project }) {

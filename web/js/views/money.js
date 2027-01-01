@@ -2,7 +2,7 @@
 import { analyzeDeal, maxOffer, payoff, setPackage, RATES, maintenanceName } from "../engine.js";
 import { NOW_YEAR, model, setState, updateDeal, updateProject, useStore, currentProject, resetDemo } from "../store.js";
 import { html, eur, signed, pct, num, day, Stat, Slider, NumberField, Segmented, Source, Disclaimer } from "../ui.js";
-import { MarketCheck } from "./live.js";
+import { MarketCheck, OfficialPrices } from "./live.js";
 
 export function MoneyView() {
   const s = useStore();
@@ -52,6 +52,7 @@ export function MoneyView() {
           </div>
           <${Source} source=${project.market.source} date=${project.market.date} />
           ${project.market.url ? html`<a class="small" href=${project.market.url} target="_blank" rel="noopener noreferrer">Open the source</a>` : null}
+          <${OfficialPrices} project=${project} />
           <${MarketCheck} project=${project} />
         </section>
 

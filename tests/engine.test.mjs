@@ -7,6 +7,7 @@ import { demoProjects, newProject } from "../web/js/data.js";
 import { afterPlan, buildPlan, layoutDiff, linkKey, todayPlan, toSpec } from "../web/js/layout.js";
 import { moveWall, setLink } from "../web/js/edit.js";
 import { applyPrices, marketResult, priceChanges, wanted } from "../web/js/live.js";
+import { officialMarket, officialPrice } from "../web/js/statfin.js";
 
 const [kallio, porvoo, tikkurila] = ["kallio", "porvoo", "tikkurila"].map((id) => demoProjects().find((p) => p.id === id));
 const layouts = ["1h+kk", "1h+k", "2h+k", "2h+kt+s", "3h+k", "3h+k+s", "4h+k+s", "5h+k+s"];
@@ -198,4 +199,16 @@ test("market figures without a source are not used", () => {
   const found = marketResult({ asIsPerM2: 5000, renovatedPerM2: 999999, sources: [{ url: "https://example.com", title: "Review" }] }, kallio);
   assert.equal(found.asIs, Math.round((5000 * kallio.area) / 1000) * 1000);
   assert.equal(found.renovatedPerM2, null);
+});
+
+test("official prices: by postal code and size, neighbours when there are few sales, null when nothing is known", () => {
+  const two = officialPrice(kallio);
+  assert.match(two.place, /00530/);
+  assert.equal(two.kind, "two-room flats");
+  assert.ok(two.perM2 > 3000 && two.perM2 < 9000 && two.sales > 0);
+  assert.equal(officialPrice(porvoo).kind, "terraced houses");
+  assert.match(officialPrice({ ...kallio, postal: "00599" }).place, /005xx/);
+  assert.equal(officialPrice({ ...kallio, postal: "" }), null);
+  const market = officialMarket(kallio);
+  assert.ok(market.asIs / kallio.area < two.perM2 && market.ceilingPerM2 > two.perM2);
 });
