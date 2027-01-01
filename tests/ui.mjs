@@ -1,0 +1,253 @@
+// Drives the whole app in a real browser. Library URLs are answered from node_modules (same files as the CDN).
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chromium } from "playwright-core";
+import { serve } from "../scripts/serve.mjs";
+
+const OUT = new URL("../test-output/", import.meta.url).pathname;
+await mkdir(OUT, { recursive: true });
+const server = await serve(4199);
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/opt/pw-browsers/chromium", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+
+const LIBS = {
+  "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js": "node_modules/three/build/three.module.min.js",
+  "https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js": "node_modules/htm/preact/standalone.module.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js": "node_modules/jspdf/dist/jspdf.umd.min.js",
+};
+
+// Stand-in for claude.ai so the AI and download buttons can be exercised. It is only used by this test.
+function fakeClaude() {
+  window.__calls = [];
+  const sample = async (input, options = {}) => {
+    window.__calls.push({ input, webSearch: !!options.webSearch, tools: options.tools?.map((t) => t.name) });
+    if (options.webSearch) return { text: "TEST market answer.", sources: [{ url: "https://example.com/a", title: "Example source" }, { url: "javascript:alert(1)", title: "bad" }] };
+    const result = options.tools?.find((t) => t.name === "set_renovation").execute({ room: "kitchen", package: "kitchen", tier: "premium" }, {});
+    const text = `TEST reply. Profit is now ${result.profitAfterTax}.`;
+    options.onText?.({ text, delta: text });
+    return { text };
+  };
+  sample.json = async (input, options = {}) => {
+    window.__calls.push({ input, image: options.images ? { type: options.images.type, size: options.images.size } : null });
+    if (options.images) return { roomType: "kitchen", summary: "TEST photo summary.", issues: ["worn worktop"], dated: ["brown veneer fronts"], picks: [{ package: "refresh", why: "Fronts are sound." }, { package: "sauna", why: "wrong room, must be dropped" }], confidence: "medium" };
+    return { headline: "TEST headline.", picks: [{ room: "living", package: "floor", verdict: "do", tier: "mid", why: "Cheap and visible.", confidence: "high" }, { room: "nope", package: "floor", verdict: "do", why: "bad id" }], assumptions: ["TEST assumption"] };
+  };
+  sample.limits = async () => ({ tools: { maxCount: 8 }, images: { maxCount: 1 }, webSearch: { maxSearches: 3 } });
+  const downloads = { save: async ({ filename, data }) => { window.__saved = { filename, bytes: Array.from(new Uint8Array(await data.arrayBuffer())) }; return { status: "saved" }; } };
+  window.claude = { use: async (name) => ({ sample, downloads })[name] || null };
+}
+
+async function open(viewport, { claude = true, hash = "", colorScheme = "light" } = {}) {
+  const context = await browser.newContext({ viewport, colorScheme, hasTouch: viewport.width < 600 });
+  await context.route(/^https:\/\//, async (route) => {
+    const url = route.request().url();
+    if (LIBS[url]) return route.fulfill({ body: await readFile(new URL(`../${LIBS[url]}`, import.meta.url)), contentType: "text/javascript", headers: { "access-control-allow-origin": "*" } });
+    return route.fulfill({ body: "", contentType: "text/css" });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  if (claude) await page.addInitScript(fakeClaude);
+  await page.goto(`http://localhost:4199/${hash}`);
+  return { page, errors, context };
+}
+
+const kpi = (page, label) => page.locator(".stat", { has: page.locator(".stat-label", { hasText: label }) }).locator(".stat-value").first();
+const results = [];
+async function check(name, fn) {
+  try {
+    await fn();
+    results.push(`ok    ${name}`);
+  } catch (e) {
+    results.push(`FAIL  ${name}\n      ${e.message.split("\n").slice(0, 4).join("\n      ")}`);
+  }
+}
+
+const desk = await open({ width: 1440, height: 900 });
+const { page } = desk;
+
+await check("studio loads with a 3D model and labels", async () => {
+  await page.waitForFunction(() => window.__studio?.after, null, { timeout: 30000 });
+  assert.equal(await page.locator(".canvas-host canvas").count(), 1);
+  assert.equal(await page.locator(".room-label:visible").count(), 5);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}01-studio-compare.png` });
+});
+
+await check("switching a renovation changes cost and profit", async () => {
+  await page.locator(".room-tabs button", { hasText: "Kitchen" }).click();
+  const before = [await kpi(page, "Renovation").textContent(), await kpi(page, "Profit after tax").textContent()];
+  await page.locator("label[for=pkg-kitchen]").click();
+  assert.notEqual(await kpi(page, "Renovation").textContent(), before[0]);
+  assert.notEqual(await kpi(page, "Profit after tax").textContent(), before[1]);
+  await page.locator("label[for=pkg-kitchen]").click();
+  assert.equal(await kpi(page, "Renovation").textContent(), before[0]);
+  await page.locator("#tier-kitchen-premium").click();
+  await page.screenshot({ path: `${OUT}02-studio-kitchen.png` });
+  await page.locator("#tier-kitchen-mid").click();
+});
+
+await check("camera views and walk-in", async () => {
+  await page.locator("#mode-after").click();
+  await page.locator("#view-plan").click();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${OUT}03-plan.png` });
+  await page.locator("#view-walk").click();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${OUT}04-walk-after.png` });
+  await page.locator("#mode-before").click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}05-walk-today.png` });
+  await page.locator("#view-dollhouse").click();
+  await page.locator("#mode-after").click();
+  await page.selectOption("#style", "modern");
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${OUT}06-modern.png` });
+  await page.selectOption("#style", "nordic");
+  await page.locator("#mode-compare").click();
+});
+
+await check("clicking a room in 3D selects it; divider moves", async () => {
+  await page.locator(".room-tabs button", { hasText: "All rooms" }).click();
+  await page.waitForTimeout(600);
+  const box = await page.locator(".room-label", { hasText: "Living" }).boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height + 28);
+  await page.waitForSelector(".room-editor h2:has-text('Living room')", { timeout: 5000 });
+  const divider = await page.locator(".divider").boundingBox();
+  await page.mouse.move(divider.x + 14, divider.y + divider.height * 0.55);
+  await page.mouse.down();
+  await page.mouse.move(divider.x + 214, divider.y + divider.height * 0.55, { steps: 4 });
+  await page.mouse.up();
+  assert.ok((await page.locator(".divider").boundingBox()).x > divider.x + 150);
+});
+
+await check("money model: sliders, override, tax profile", async () => {
+  await page.goto("http://localhost:4199/#money");
+  await page.waitForSelector(".waterfall");
+  await page.screenshot({ path: `${OUT}07-money.png`, fullPage: true });
+  const before = await kpi(page, "Profit after tax").textContent();
+  await page.locator("#price").fill("200000");
+  assert.notEqual(await kpi(page, "Profit after tax").textContent(), before);
+  await page.locator("#sale").fill("300000");
+  await page.getByText("Go back to the modelled price").click();
+  await page.locator("#tax-individual").click();
+  await page.getByText("capital income tax", { exact: false }).first().waitFor();
+  await page.locator("#tax-company").click();
+  await page.locator("#price").fill("215000");
+  assert.equal(await kpi(page, "Profit after tax").textContent(), before);
+  await page.locator("#pay-sauna-sauna").count();
+  const total = await page.locator(".payoff li").count();
+  assert.ok(total > 8);
+});
+
+await check("add a property and get its own model", async () => {
+  await page.goto("http://localhost:4199/#portfolio");
+  await page.screenshot({ path: `${OUT}08-portfolio.png`, fullPage: true });
+  await page.getByRole("button", { name: "Add a property" }).click();
+  await page.locator("#new-district").fill("Vallila");
+  await page.locator("#new-area").fill("72");
+  await page.selectOption("#new-layout", "3h+k+s");
+  await page.locator("#new-buildYear").fill("1968");
+  await page.locator("#new-price").fill("189000");
+  await page.locator("#new-balcony").check();
+  await page.getByRole("button", { name: "Create and open in 3D" }).click();
+  await page.waitForSelector(".room-label:has-text('Sauna')");
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${OUT}09-new-property.png` });
+});
+
+await check("price list edit flows into the estimate", async () => {
+  await page.selectOption("#project-select", "kallio");
+  await page.goto("http://localhost:4199/#studio");
+  const before = await kpi(page, "Renovation").textContent();
+  await page.goto("http://localhost:4199/#prices");
+  await page.locator('[id="price-kitchen.cabinets-mid"]').fill("3000");
+  await page.locator('[id="price-kitchen.cabinets-mid"]').blur();
+  await page.goto("http://localhost:4199/#studio");
+  assert.notEqual(await kpi(page, "Renovation").textContent(), before);
+  await page.goto("http://localhost:4199/#prices");
+  await page.getByRole("button", { name: "Clear my prices" }).click();
+});
+
+await check("client report shows pictures and saves a PDF", async () => {
+  await page.goto("http://localhost:4199/#report");
+  await page.waitForSelector(".pictures img");
+  await page.screenshot({ path: `${OUT}10-report.png`, fullPage: true });
+  await page.getByRole("button", { name: "Download PDF" }).click();
+  await page.waitForFunction(() => window.__saved, null, { timeout: 30000 });
+  const saved = await page.evaluate(() => window.__saved);
+  await writeFile(`${OUT}report.pdf`, Buffer.from(saved.bytes));
+  assert.equal(Buffer.from(saved.bytes.slice(0, 4)).toString(), "%PDF");
+});
+
+await check("AI chat changes the model through tools", async () => {
+  await page.goto("http://localhost:4199/#studio");
+  await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+  await page.locator("#ask-input:not([disabled])").fill("Make the kitchen premium");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByText("TEST reply.", { exact: false }).waitFor();
+  await page.getByText("New kitchen: premium in Kitchen").waitFor();
+  const sent = await page.evaluate(() => JSON.stringify(window.__calls[0].input));
+  assert.ok(!sent.includes("Esimerkkikatu"), "street address must not be sent");
+});
+
+await check("AI suggestions, photo and market search", async () => {
+  await page.getByRole("button", { name: "Best renovations" }).click();
+  await page.getByText("TEST headline.").waitFor();
+  assert.equal(await page.locator(".picks li").count(), 1);
+  await page.getByRole("button", { name: "Apply these to the model" }).click();
+  const png = await page.evaluate(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1600, height: 1200 });
+    c.getContext("2d").fillRect(100, 100, 900, 700);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await page.locator("#photo-input").setInputFiles({ name: "kitchen.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await page.getByText("TEST photo summary.").waitFor();
+  const image = await page.evaluate(() => window.__calls.at(-1).image);
+  assert.equal(image.type, "image/jpeg");
+  assert.equal(await page.locator(".photo-result li").count(), 1);
+  await page.getByRole("button", { name: "Add to the plan" }).click();
+  await page.getByRole("button", { name: "Search market prices" }).click();
+  await page.getByText("TEST market answer.").waitFor();
+  assert.equal(await page.locator(".sources a").count(), 1);
+  await page.screenshot({ path: `${OUT}11-assistant.png` });
+});
+
+await check("changes survive a reload", async () => {
+  await page.reload();
+  await page.waitForSelector(".room-label");
+  assert.equal(await page.locator("#project-select option").count(), 5);
+});
+await check("no errors in the desktop session", async () => assert.deepEqual(desk.errors, []));
+
+const phone = await open({ width: 390, height: 844 }, { claude: false });
+await check("phone: studio fits, no sideways scroll, AI fallback is honest", async () => {
+  await phone.page.waitForSelector(".room-label");
+  await phone.page.waitForTimeout(900);
+  await phone.page.screenshot({ path: `${OUT}12-phone.png` });
+  for (const hash of ["studio", "money", "portfolio", "report", "prices"]) {
+    await phone.page.goto(`http://localhost:4199/#${hash}`);
+    await phone.page.waitForTimeout(300);
+    const overflow = await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 1, `${hash} scrolls sideways by ${overflow}px`);
+    await phone.page.screenshot({ path: `${OUT}13-phone-${hash}.png`, fullPage: hash !== "studio" });
+  }
+  await phone.page.goto("http://localhost:4199/#studio");
+  await phone.page.getByRole("button", { name: "Ask AI", exact: true }).click();
+  await phone.page.getByText("AI is not available in this view").waitFor();
+  await phone.page.getByRole("button", { name: "Best renovations" }).click();
+  await phone.page.getByText("not AI", { exact: false }).waitFor();
+  assert.deepEqual(phone.errors, []);
+});
+
+const dark = await open({ width: 1440, height: 900 }, { colorScheme: "dark" });
+await check("dark theme renders", async () => {
+  await dark.page.waitForSelector(".room-label");
+  await dark.page.waitForTimeout(900);
+  await dark.page.screenshot({ path: `${OUT}14-dark.png` });
+});
+
+console.log(results.join("\n"));
+await browser.close();
+server.close();
+process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);
